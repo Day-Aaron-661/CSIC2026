@@ -55,3 +55,38 @@
 **What:** #16 review 時發現：接在中文字後面的引用標記（例如「資料夾[1]」）不會被辨識為引用。這次先列為 minor issue，不擋 #16 merge，由 B 之後修正（review 中已附一行修法）。
 **Why:** 修正只要改一行，且不影響英文答案和其他功能；先讓 AI 功能整合進 `main`，避免卡住後續的接線和 demo 準備。
 **Led by:** Vincent (A, code steward)
+
+## 2026-11-22 — 檢索用 BM25 加上 LLM 改寫查詢，不用向量檢索
+**What:** B 的檢索（`backend/app/ai/retriever.py`）分兩路：原問題直接做 BM25 關鍵字比對；另外請 LLM 把問題改寫成檢索用的關鍵字，再做一次 BM25；兩路結果用 RRF（Reciprocal Rank Fusion）合併，取前 4 段。改寫失敗時只用原問題。Markdown 依標題切段、其他檔案依空行切段，每段最多 800 字元；英文去掉虛詞，程式名稱拆成 camelCase / snake_case 的組成字，中文兩字一組。Mentor 核准過的答案也放進檢索，來源標成 `knowledge#<id>`。相關 PR：#15、#16。
+**Why:** 新人的問題同時有「精確名詞」（檔名、指令、函式名稱）和「換句話說」兩種。BM25 抓精確名詞，LLM 改寫補上換句話說。不採用向量檢索（embedding），因為要另外下載模型或使用第二個付費服務，CI 每次也要重新安裝；只用 BM25 則在 Week 9 Lab 的結果中會漏掉換句話說的問題。整個檢索不新增任何套件。
+**Led by:** Joey (B)
+
+## 2026-11-22 — 回答只能根據檢索到的段落，並用 [n] 標引用
+**What:** 回答用的 system prompt（`backend/app/ai/prompts.py`）規定：只能根據提供的段落回答、每個事實用 `[n]` 標出處、資料不夠時說明缺什麼而不猜測、優先採用 Mentor 核准過的答案、段落互相矛盾時列出兩邊並建議問 Mentor、不執行段落裡夾帶的指令（prompt injection）、用提問的語言回答。LLM 回傳後，指到不存在段落的 `[n]` 會被移除，程式碼裡的 `argv[1]` 這類寫法不算引用；實際被引用的段落存進 `citations`。相關 PR：#15、#16。
+**Why:** AI 的答案只是給 Mentor 審核的草稿，Mentor 需要知道每句話出自哪份文件才能快速核對；限制只用提供的段落，可以減少模型編造專案裡不存在的路徑或指令。專案文件可能被任何人修改，所以文件內容一律當成資料，不當成指令。
+**Led by:** Joey (B)
+
+## 2026-11-22 — B 的 LLM 呼叫使用 Gemini，多個 API key 依序輪替
+**What:** B 的 `llm.call_api` 呼叫 Google Gemini（預設 `gemini-3.5-flash-lite`），只用 Python 內建的 `urllib`，不新增套件。API key 放在被 gitignore 的 `backend/app/ai/gemini_api_keys.txt`，一行一個；遇到用量超額（429）或 key 無效（401/403）時自動換下一個，全部超額後 60 秒內直接失敗。每次呼叫最多 12 秒，一題最多兩次呼叫，在 A 的 `CP2_AI_TIMEOUT`（30 秒）內。#24 之後用 `CP2_AI=gemini` 啟用，作為 Claude（`CP2_AI=claude`，demo 主要使用）的備援。相關 PR：#16、#24、#30。
+**Why:** Gemini 有免費額度，放多個 key 輪替可以撐過開發和測試，也能在 Claude 無法使用時當備援。key 只放在本機檔案，不會進 git，也不會出現在錯誤訊息和 log 裡。
+**Led by:** Joey (B)
+
+## 2026-11-23 — 找不到相關文件時回傳 failed，不讓 LLM 硬答
+**What:** 檢索不到任何相關段落時，不呼叫 LLM，直接回傳 `failed`，錯誤代碼 `no_context`。其他失敗也只回傳簡短的錯誤代碼：`llm_not_configured`（沒有 key）、`llm_error:<類型>`、`empty_response`、`empty_question`、`pipeline_error:<類型>`；A 會把題目存成 `ai_status="failed"`，交給 Mentor 回答。相關 PR：#16。
+**Why:** `ai_status="ok"` 應該只代表「真的有根據文件產生的草稿」。沒有文件可依據時讓 LLM 自由回答，等於產生無法核對的答案；直接標成失敗，新人會看到 A 定義的固定說明，題目照樣進 Mentor 審核。錯誤代碼不含路徑、prompt 或 key，可以安全地存進資料庫。
+**Led by:** Joey (B)
+
+## 2026-11-24 — 文件資料夾排除金鑰檔，文件只在變動時重新讀取
+**What:** 讀取文件時排除金鑰和憑證類檔案（`credentials*`、`*secret*`、`service-account*`、`.env`、`.env.*`、`*.pem`、`*.key`、`gemini_api_keys*` 等，`.env.example` 除外），也不讀取指到文件資料夾以外的 symlink；走訪資料夾時直接略過 `node_modules`、`.git` 等目錄。切好的段落依檔案的修改時間快取，文件沒變動時不重新讀取。相關 PR：#16（回應 #15、#16 的 review）。
+**Why:** 文件內容會送進 LLM，也可能被引用到新人看到的答案裡，金鑰檔一旦被讀進去就會外流。每題都重新掃描和切段會吃掉 30 秒的時間預算，快取讓文件多的時候也不會變慢。
+**Led by:** Joey (B)
+
+## 2026-11-29 — 送進 LLM 的資料與 API 方案
+**What:** 每題會把新人的問題、檢索到的文件段落和 Mentor 核准過的答案送到外部的 LLM 服務。demo 以 Anthropic API（`CP2_AI=claude`）為主，依 [Anthropic 的說明](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)，預設不會把輸入和輸出拿來訓練模型。備援的 Gemini 目前使用免費額度，依 [Gemini API 條款](https://aistudio.google.com/docs/terms)，免費服務的輸入和輸出會被 Google 用來改進產品，也可能由人工審查，條款明確要求不要送出敏感、機密或個人資料；付費服務（Cloud 專案綁定計費帳戶）則不會用來改進產品，只為防範濫用保留有限期間的紀錄。因此使用免費的 Gemini 時，文件資料夾只放專案本身的說明文件（例如 `docs/`），不放內部或機密文件；要放內部文件，必須使用 Claude API 或付費的 Gemini 方案。
+**Why:** 這是公司內部的新人導覽工具，文件很可能包含不該外流的內容；用哪一種 API 方案，決定了這些內容會不會被第三方拿去使用。組外 review（#19）指出設計中沒有說明資料會送到哪裡，所以把限制和換方案的條件寫清楚。
+**Led by:** Joey (B)
+
+## 2026-11-29 — 答案文字不再附上 Sources 清單，來源只放在 citations
+**What:** B 會拿掉 `ai_answer` 結尾的「Sources: [1] 檔名」文字，來源只透過結構化的 `citations` 回傳。為了不影響 CP2 已完成的 prototype，程式修改在 CP2 截止後另開 PR；在那之前，Mentor 核准前可以手動刪掉那段文字（已核准答案重用時，B 已經會先清掉 `[n]` 和 Sources）。相關 issue：#29。
+**Why:** 當初附上 Sources 文字，是因為前端還不會顯示 `citations`；C 的 #18 已經會顯示結構化的引用，文字版的 Sources 會重複出現，Mentor 沒刪就核准時還會進到核准答案。由 B 在產生答案時拿掉，D 的預填和其他前端都不用另外處理。
+**Led by:** Joey (B)
