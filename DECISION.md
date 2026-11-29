@@ -56,6 +56,33 @@
 **What:** #11 刻意不改 `api.js`，所以批准請求沒有逾時。#14 再替 `api.js` 的 `review()` 和 `knowledge()` 加上可選的 `{ signal }`（HTTP 不變，`docs/API_CONTRACT.md` 同步更新）。批准超過 15 秒沒有回應時，顯示「no reply after 15 seconds; it may still have been saved」、保留草稿、重讀佇列，不會自動重送。（#11、#14）
 **Why:** 分兩個 PR 做，#11 就不用先跟隊友協調共用 API。逾時不代表失敗，後端可能已經存好；自動重送可能造成重複批准，或回 409 讓 Mentor 困惑。重讀佇列可以確認實際狀態。
 
+**Why:** 這三個 PR 都改動 Mentor 端依賴的 API 或行為（`ai_status`、審核的 409、AI 草稿內容），由負責 Mentor 端的成員檢查相容性最直接。
+
+## 2026-11-21 — 資料庫 schema 版本管理與 SQLite WAL
+**What:** 用 SQLite 的 `PRAGMA user_version` 記錄 schema 版本，啟動時依序執行 migration，舊的資料庫檔案會自動升級、資料不會遺失；如果資料庫版本比程式碼新，server 拒絕啟動。SQLite 開啟 WAL 模式。相關 PR：#12、#13。
+**Why:** 組員本機已經有 scaffold 時期的資料庫，升級時不能要求大家刪檔重來；WAL 讓新人頁面的輪詢讀取和 Mentor 的審核寫入不會互相卡住。改用 ORM/Alembic 或 PostgreSQL 對這個 demo 太重，所以不採用。
+**Led by:** Vincent (A)
+
+## 2026-11-21 — AI 失敗時仍保存題目，不編造答案
+**What:** 後端呼叫 AI 時若逾時（`CP2_AI_TIMEOUT`，預設 30 秒）、拋出例外或回傳格式錯誤，題目照樣存下來，標成 `ai_status="failed"`、附上錯誤代碼 `ai_error`，草稿位置顯示固定的說明文字；API 不回 5xx，也不產生假答案。AI 的回傳一律是 `pending`，只有 Mentor 能核准。相關 PR：#12。
+**Why:** 工具的核心是「每一題都經過 Mentor 審核」，AI 失敗不該讓新人的問題消失，也不能讓新人看到沒人寫過的答案。錯誤代碼讓 Mentor 和 B 知道失敗原因。
+**Led by:** Vincent (A)
+
+## 2026-11-21 — 以 client_request_id 防止重複送出
+**What:** `POST /api/questions` 接受選填的 `client_request_id`。同一個 key 再送一次會回傳原本那題（HTTP 200），不會重複建立；同一個 key 用在不同問題回 409。兩個請求同時送出時也只會建立一筆。相關 PR：#12（前端在 #18 接上）。
+**Why:** 網路不穩或逾時後重送，不應該讓 Mentor 佇列出現重複的題目。用 body 欄位而不是 `Idempotency-Key` header，是因為不必改 CORS 設定，前端也比較好接。
+**Led by:** Vincent (A)
+
+## 2026-11-21 — 審核歷史只新增不修改，暫不開放修改已核准答案
+**What:** 新增 `reviews` 表，每次核准都在同一個交易裡更新題目並新增一筆歷史，用 `version` 為每題的審核編號；審核前用 `BEGIN IMMEDIATE` 取得寫入鎖。狀態規則集中在 `TRANSITIONS`，目前只有 `pending → approved`；已核准的題目再審核仍回 409。相關 PR：#13。
+**Why:** 先把審核紀錄完整留下，之後要做「修改答案」時不必再改 schema；同一個交易保證不會只更新一半，寫入鎖讓兩個 Mentor 同時審核時剛好一個成功、一個 409。修改已核准答案需要團隊先決定規則（誰能改、新人看哪一版），前端也還沒有畫面，所以暫不開放。
+**Led by:** Vincent (A)
+
+## 2026-11-23 — 只擋原封不動的 AI 失敗說明，佔位答案仍可核准
+**What:** Mentor 核准時，如果答案和 AI 失敗的固定說明文字完全一樣（前後空白不計），後端回 422；demo 用的佔位答案（placeholder）仍然可以直接核准。待審佇列（`status=pending`）不設預設筆數上限。相關 PR：#12（D 在 #12 的 review 中提出）。
+**Why:** 失敗說明不是答案，原封不動核准會讓新人看到一則「Mentor 審核過」、卻沒有人寫過的回答。佔位答案在接上真正的 AI 前是 demo 流程的一部分，先保留；之後是否也要擋，等團隊決定。佇列不設上限，是為了讓等最久的題目不會被擠出畫面。
+**Led by:** Vincent (A)
+
 ## 2026-11-23 — `ai_status` 的 Mentor 端處理另開 PR3（規劃中，尚未實作）
 **Led by:** 張予綸
 **What:** A 的 #12 加入 `ai_status`（placeholder／ok／failed）後，#11、#14 不跟著改，由 D 另開 PR3 處理：
@@ -66,11 +93,25 @@
 
 **Why:** A 的改動向下相容，#11、#14 不改也能正常運作；分開做可以讓一個 PR 只做一件事。#24 接上真的 AI 後，`failed` 會變成常見情況，所以 PR3 要優先做。
 
-## 2026-11-28 — 張予綸擔任 #12、#13、#24 的 code steward
+## 2026-11-24 — 本輪 code review 與 merge 流程
+**What:** 本輪由 code steward（Vincent）負責 merge；steward 自己的 PR 交給其他組員 review（#12、#13 由 D 提出 review 意見、B approve）。merge 一律用一般 merge commit，堆疊 PR 依賴的分支在下游 PR merge 前不刪除；merge 前確認 PR head 和 approve 的版本一致、CI 通過，並在本機把 PR 和最新的 `main` 合起來跑過測試。
+**Why:** 依 CP1 的 definition of done，程式碼要經 steward approve 並 merge；steward 不審自己的程式，避免球員兼裁判。保留 merge commit 和分支，堆疊 PR 改 base 時不會出錯，也方便追蹤每個 PR 的內容。
+**Led by:** Vincent (A, code steward)
+
+## 2026-11-27 — 用 CP2_AI 切換 AI，改用 Claude 並保留 Gemini
+**What:** 後端用環境變數 `CP2_AI` 選擇草稿來源：`placeholder`（預設）、`claude` 或 `gemini`。`claude` 透過 Anthropic API（`claude-opus-5-5`）呼叫，接在 B 的 `RagGenerator` pipeline 上，B 的檢索、prompt 和引用檢查不變；`gemini` 保留 B 原本的 adapter。兩種模式都會檢索 Mentor 核准過的答案。值打錯時 server 拒絕啟動。demo 用的 API key 尚待取得（TODO）。相關 PR：#24。
+**Why:** 課堂提供 Claude 的使用資源，所以改用 Claude 產生草稿。做法上只多接一個呼叫函式，不必改寫 B 已經 merge 的程式，B 的 Gemini adapter 也保留下來，可以比較或備援。預設維持佔位答案，CI 和沒有 key 的組員不受影響；值打錯就停止啟動，避免 demo 時在沒人發現的情況下退回佔位答案。
+**Led by:** Vincent (A)
+
+## 2026-11-27 — 中文引用格式問題先列為 minor issue
+**What:** #16 review 時發現：接在中文字後面的引用標記（例如「資料夾[1]」）不會被辨識為引用。這次先列為 minor issue，不擋 #16 merge，由 B 之後修正（review 中已附一行修法）。
+**Why:** 修正只要改一行，且不影響英文答案和其他功能；先讓 AI 功能整合進 `main`，避免卡住後續的接線和 demo 準備。
+**Led by:** Vincent (A, code steward)
+
+## 2026-11-28 — 擔任 #12、#13、#24 的 code steward
 **Led by:** 張予綸
 **What:** 擔任以下三個 A 的後端 PR 的 code steward：
 - #12（versioned schema、AI hook boundary、idempotent submit），2026-11-23：把 D 的 #11、#14 跟 #12 試合併測試，沒有衝突，留下 Comment review。指出待審列表預設只回傳 100 題，超過時最舊的題目不會出現在 Mentor 佇列；也提出 `ai_status="failed"` 的說明文字可以被原封不動核准，以及 `API_CONTRACT.md` 同一段文字的協調。（Approve 由 193193 送出）
 - #13（審核狀態轉換、審核歷史），2026-11-23：測試跟 D 的相容性，沒有發現問題，留下 Comment review。確認 `GET /api/questions/{id}/reviews` 的格式足以顯示審核紀錄，並說明如果要開放修改已核准答案，後端需要擴充哪些地方。（Approve 由 193193 送出）
 - #24（用 `CP2_AI` 選擇 AI generator、加入 Claude），2026-11-28：跟當時的 main 合併測試，後端 102 passed、1 skipped，前端 build 成功、e2e 45 passed，並實際操作沒有 key、模型正常回覆、`CP2_AI` 打錯字三種情況。留下 4 則逐行建議（呼叫逾時、profile 設定錯誤時的錯誤代碼、AI 與 Mentor 讀取的已核准答案筆數不同、草稿附帶的 Sources 段），之後 Approve。
 
-**Why:** 這三個 PR 都改動 Mentor 端依賴的 API 或行為（`ai_status`、審核的 409、AI 草稿內容），由負責 Mentor 端的成員檢查相容性最直接。
