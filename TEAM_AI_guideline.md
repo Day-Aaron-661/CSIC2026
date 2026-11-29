@@ -3,8 +3,8 @@
 2. We will use GitHub Copilot's inline autocomplete while typing — not as a substitute for writing the PR description or DECISIONS.md entry ourselves.
 
 # How we will document AI interactions
-1. Every prompt used to generate code that ends up in the repo goes in the prompt engineering log: the prompt text, the model used, and what we kept vs. changed.
-2. One-off debugging questions or syntax lookups don't need a log entry — only prompts that produced code, text, or decisions that ended up in the repo.
+1. Every PR that contains AI-generated code or text fills in the "AI assistance" section of the PR template: the tool and model, what it generated, the instruction given (link the full prompt or spec if it is long), and what we changed afterwards and why. The PR description is our record of AI interactions; we do not keep a separate prompt log.
+2. One-off debugging questions or syntax lookups don't need to be listed — only AI use that produced code, text, or decisions that ended up in the repo.
 3. Every PR must explicitly state where AI was involved and how much: list the AI-assisted blocks (files, functions, or document sections) and the approximate proportion of the PR that came from AI. If AI was not involved, the PR says so.
 
 # How we will handle disagreements about AI output quality
