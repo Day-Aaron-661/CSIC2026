@@ -61,8 +61,8 @@ See [Newcomer implementation and handoff](docs/NEWCOMER_HANDOFF.md) for the C sc
 
 | Owner | Area | First implementation PR | Second implementation PR |
 |---|---|---|---|
-| Available (A) | `backend/app/` | Data/API robustness, schema | Review state transitions, persistence tests |
-| Available (B) | `backend/app/ai/` (new) | Document retrieval + model adapter | Failure handling, citations, prompt regression tests |
+| vincent (A) | `backend/app/` | Data/API robustness, schema | Review state transitions, persistence tests |
+| 193193 (B) | `backend/app/ai/` (new) | Document retrieval + model adapter | Failure handling, citations, prompt regression tests |
 | Wyatt (C) | `frontend/src/features/newcomer/` | Newcomer question and answer UI | Refresh/status flow, error and accessibility UX |
 | Aaron (D) | `frontend/src/features/mentor/` | Mentor queue/review UI | Verified knowledge lookup/reuse |
 
