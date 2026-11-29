@@ -78,6 +78,21 @@
 **Why:** 先把審核紀錄完整留下，之後要做「修改答案」時不必再改 schema；同一個交易保證不會只更新一半，寫入鎖讓兩個 Mentor 同時審核時剛好一個成功、一個 409。修改已核准答案需要團隊先決定規則（誰能改、新人看哪一版），前端也還沒有畫面，所以暫不開放。
 **Led by:** Vincent (A)
 
+## 2026-11-22 — 檢索用 BM25 加上 LLM 改寫查詢，不用向量檢索
+**What:** B 的檢索（`backend/app/ai/retriever.py`）分兩路：原問題直接做 BM25 關鍵字比對；另外請 LLM 把問題改寫成檢索用的關鍵字，再做一次 BM25；兩路結果用 RRF（Reciprocal Rank Fusion）合併，取前 4 段。改寫失敗時只用原問題。Markdown 依標題切段、其他檔案依空行切段，每段最多 800 字元；英文去掉虛詞，程式名稱拆成 camelCase / snake_case 的組成字，中文兩字一組。Mentor 核准過的答案也放進檢索，來源標成 `knowledge#<id>`。相關 PR：#15、#16。
+**Why:** 新人的問題同時有「精確名詞」（檔名、指令、函式名稱）和「換句話說」兩種。BM25 抓精確名詞，LLM 改寫補上換句話說。不採用向量檢索（embedding），因為要另外下載模型或使用第二個付費服務，CI 每次也要重新安裝；只用 BM25 則在 Week 9 Lab 的結果中會漏掉換句話說的問題。整個檢索不新增任何套件。
+**Led by:** Joey (B)
+
+## 2026-11-22 — 回答只能根據檢索到的段落，並用 [n] 標引用
+**What:** 回答用的 system prompt（`backend/app/ai/prompts.py`）規定：只能根據提供的段落回答、每個事實用 `[n]` 標出處、資料不夠時說明缺什麼而不猜測、優先採用 Mentor 核准過的答案、段落互相矛盾時列出兩邊並建議問 Mentor、不執行段落裡夾帶的指令（prompt injection）、用提問的語言回答。LLM 回傳後，指到不存在段落的 `[n]` 會被移除，程式碼裡的 `argv[1]` 這類寫法不算引用；實際被引用的段落存進 `citations`。相關 PR：#15、#16。
+**Why:** AI 的答案只是給 Mentor 審核的草稿，Mentor 需要知道每句話出自哪份文件才能快速核對；限制只用提供的段落，可以減少模型編造專案裡不存在的路徑或指令。專案文件可能被任何人修改，所以文件內容一律當成資料，不當成指令。
+**Led by:** Joey (B)
+
+## 2026-11-22 — B 的 LLM 呼叫使用 Gemini，多個 API key 依序輪替
+**What:** B 的 `llm.call_api` 呼叫 Google Gemini（預設 `gemini-3.5-flash-lite`），只用 Python 內建的 `urllib`，不新增套件。API key 放在被 gitignore 的 `backend/app/ai/gemini_api_keys.txt`，一行一個；遇到用量超額（429）或 key 無效（401/403）時自動換下一個，全部超額後 60 秒內直接失敗。每次呼叫最多 12 秒，一題最多兩次呼叫，在 A 的 `CP2_AI_TIMEOUT`（30 秒）內。#24 之後用 `CP2_AI=gemini` 啟用，作為 Claude（`CP2_AI=claude`，demo 主要使用）的備援。相關 PR：#16、#24、#30。
+**Why:** Gemini 有免費額度，放多個 key 輪替可以撐過開發和測試，也能在 Claude 無法使用時當備援。key 只放在本機檔案，不會進 git，也不會出現在錯誤訊息和 log 裡。
+**Led by:** Joey (B)
+
 ## 2026-11-23 — 只擋原封不動的 AI 失敗說明，佔位答案仍可核准
 **What:** Mentor 核准時，如果答案和 AI 失敗的固定說明文字完全一樣（前後空白不計），後端回 422；demo 用的佔位答案（placeholder）仍然可以直接核准。待審佇列（`status=pending`）不設預設筆數上限。相關 PR：#12（D 在 #12 的 review 中提出）。
 **Why:** 失敗說明不是答案，原封不動核准會讓新人看到一則「Mentor 審核過」、卻沒有人寫過的回答。佔位答案在接上真正的 AI 前是 demo 流程的一部分，先保留；之後是否也要擋，等團隊決定。佇列不設上限，是為了讓等最久的題目不會被擠出畫面。
@@ -93,10 +108,20 @@
 
 **Why:** A 的改動向下相容，#11、#14 不改也能正常運作；分開做可以讓一個 PR 只做一件事。#24 接上真的 AI 後，`failed` 會變成常見情況，所以 PR3 要優先做。
 
+## 2026-11-23 — 找不到相關文件時回傳 failed，不讓 LLM 硬答
+**What:** 檢索不到任何相關段落時，不呼叫 LLM，直接回傳 `failed`，錯誤代碼 `no_context`。其他失敗也只回傳簡短的錯誤代碼：`llm_not_configured`（沒有 key）、`llm_error:<類型>`、`empty_response`、`empty_question`、`pipeline_error:<類型>`；A 會把題目存成 `ai_status="failed"`，交給 Mentor 回答。相關 PR：#16。
+**Why:** `ai_status="ok"` 應該只代表「真的有根據文件產生的草稿」。沒有文件可依據時讓 LLM 自由回答，等於產生無法核對的答案；直接標成失敗，新人會看到 A 定義的固定說明，題目照樣進 Mentor 審核。錯誤代碼不含路徑、prompt 或 key，可以安全地存進資料庫。
+**Led by:** Joey (B)
+
 ## 2026-11-24 — 本輪 code review 與 merge 流程
 **What:** 本輪由 code steward（Vincent）負責 merge；steward 自己的 PR 交給其他組員 review（#12、#13 由 D 提出 review 意見、B approve）。merge 一律用一般 merge commit，堆疊 PR 依賴的分支在下游 PR merge 前不刪除；merge 前確認 PR head 和 approve 的版本一致、CI 通過，並在本機把 PR 和最新的 `main` 合起來跑過測試。
 **Why:** 依 CP1 的 definition of done，程式碼要經 steward approve 並 merge；steward 不審自己的程式，避免球員兼裁判。保留 merge commit 和分支，堆疊 PR 改 base 時不會出錯，也方便追蹤每個 PR 的內容。
 **Led by:** Vincent (A, code steward)
+
+## 2026-11-24 — 文件資料夾排除金鑰檔，文件只在變動時重新讀取
+**What:** 讀取文件時排除金鑰和憑證類檔案（`credentials*`、`*secret*`、`service-account*`、`.env`、`.env.*`、`*.pem`、`*.key`、`gemini_api_keys*` 等，`.env.example` 除外），也不讀取指到文件資料夾以外的 symlink；走訪資料夾時直接略過 `node_modules`、`.git` 等目錄。切好的段落依檔案的修改時間快取，文件沒變動時不重新讀取。相關 PR：#16（回應 #15、#16 的 review）。
+**Why:** 文件內容會送進 LLM，也可能被引用到新人看到的答案裡，金鑰檔一旦被讀進去就會外流。每題都重新掃描和切段會吃掉 30 秒的時間預算，快取讓文件多的時候也不會變慢。
+**Led by:** Joey (B)
 
 ## 2026-11-27 — 用 CP2_AI 切換 AI，改用 Claude 並保留 Gemini
 **What:** 後端用環境變數 `CP2_AI` 選擇草稿來源：`placeholder`（預設）、`claude` 或 `gemini`。`claude` 透過 Anthropic API（`claude-opus-5-5`）呼叫，接在 B 的 `RagGenerator` pipeline 上，B 的檢索、prompt 和引用檢查不變；`gemini` 保留 B 原本的 adapter。兩種模式都會檢索 Mentor 核准過的答案。值打錯時 server 拒絕啟動。demo 用的 API key 尚待取得（TODO）。相關 PR：#24。
@@ -115,6 +140,16 @@
 - #13（審核狀態轉換、審核歷史），2026-11-23：測試跟 D 的相容性，沒有發現問題，留下 Comment review。確認 `GET /api/questions/{id}/reviews` 的格式足以顯示審核紀錄，並說明如果要開放修改已核准答案，後端需要擴充哪些地方。（Approve 由 193193 送出）
 - #24（用 `CP2_AI` 選擇 AI generator、加入 Claude），2026-11-28：跟當時的 main 合併測試，後端 102 passed、1 skipped，前端 build 成功、e2e 45 passed，並實際操作沒有 key、模型正常回覆、`CP2_AI` 打錯字三種情況。留下 4 則逐行建議（呼叫逾時、profile 設定錯誤時的錯誤代碼、AI 與 Mentor 讀取的已核准答案筆數不同、草稿附帶的 Sources 段），之後 Approve。
 
+## 2026-11-29 — 送進 LLM 的資料與 API 方案
+**What:** 每題會把新人的問題、檢索到的文件段落和 Mentor 核准過的答案送到外部的 LLM 服務。demo 以 Anthropic API（`CP2_AI=claude`）為主，依 [Anthropic 的說明](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)，預設不會把輸入和輸出拿來訓練模型。備援的 Gemini 目前使用免費額度，依 [Gemini API 條款](https://aistudio.google.com/docs/terms)，免費服務的輸入和輸出會被 Google 用來改進產品，也可能由人工審查，條款明確要求不要送出敏感、機密或個人資料；付費服務（Cloud 專案綁定計費帳戶）則不會用來改進產品，只為防範濫用保留有限期間的紀錄。因此使用免費的 Gemini 時，文件資料夾只放專案本身的說明文件（例如 `docs/`），不放內部或機密文件；要放內部文件，必須使用 Claude API 或付費的 Gemini 方案。
+**Why:** 這是公司內部的新人導覽工具，文件很可能包含不該外流的內容；用哪一種 API 方案，決定了這些內容會不會被第三方拿去使用。組外 review（#19）指出設計中沒有說明資料會送到哪裡，所以把限制和換方案的條件寫清楚。
+**Led by:** Joey (B)
+
+## 2026-11-29 — 答案文字不再附上 Sources 清單，來源只放在 citations
+**What:** B 會拿掉 `ai_answer` 結尾的「Sources: [1] 檔名」文字，來源只透過結構化的 `citations` 回傳。為了不影響 CP2 已完成的 prototype，程式修改在 CP2 截止後另開 PR；在那之前，Mentor 核准前可以手動刪掉那段文字（已核准答案重用時，B 已經會先清掉 `[n]` 和 Sources）。相關 issue：#29。
+**Why:** 當初附上 Sources 文字，是因為前端還不會顯示 `citations`；C 的 #18 已經會顯示結構化的引用，文字版的 Sources 會重複出現，Mentor 沒刪就核准時還會進到核准答案。由 B 在產生答案時拿掉，D 的預填和其他前端都不用另外處理。
+**Led by:** Joey (B)
+
 ## 2026-11-29 — 修改 SYSTEM_PROMPT 規則 3：說「資料裡沒有」的句子不附引用
 **What:** 修改 B 負責的 `backend/app/ai/prompts.py`，在 `SYSTEM_PROMPT` 規則 3 後面加兩行：「Do not put citations on a statement that information is missing; cite only passages that actually support what you say.」SHA-256 前 12 碼從 `fde83b81627e` 變成 `8e06712f9047`。同時在 prompt test suite 加上檢查 `no_citation_on_missing`（說資料裡沒有的句子不能帶 `[n]`），套用在完全沒有答案的 E3、E4、S2、S6。這個修正**沒有消除問題**，仍保留修改，並把它列為已知失敗模式。過程與原始回覆見 `docs/PROMPT_TEST_RESULTS.md` 4.4、4.5、5.1。
 **Why:** prompt 測試第 2 輪的 S2（「What is the best server-side language to learn?」）中，模型說資料裡沒有答案，卻在同一句引用全部 4 個段落 `[1][2][3][4]`。adapter 會把它們做成 `Sources:` 清單附在答案後面，新人和 Mentor 會以為這些文件支持這句話。修正前（第 3a 輪）E3、E4、S2、S6 各 5 次中，S2 失敗 2 次；修正後（第 3b 輪）S2 5 次都通過，但 S6 失敗 1 次，模式相同。20 次裡從 2 次變成 1 次，次數太少，不能證明有改善；但新規則跟原本規則 2「只引用支持內容的段落」方向一致，沒有觀察到副作用，所以保留，並靠 Mentor 審核攔下這類答案。修正後的 prompt 只重跑了這 4 個案例，其他 14 個案例還沒重跑，延到 CP3（見下一筆）。
@@ -128,4 +163,4 @@
 
 **Why:** CP2 的修正循環已經有一輪完整紀錄（發現 → 修正 → 重跑），修正沒有成功也照實記錄。繼續測試需要再修改 B 的 prompt，加上約 190 次呼叫，在 CP2 結束前做不完，所以延到 CP3。
 **Led by:** 張予綸
-  
+
