@@ -1,10 +1,10 @@
 # Walking skeleton（CP2）
 
-> **事後補寫：**當時沒有填 worksheet。本頁在 2026-11-29 依 GitHub 上的 PR 紀錄（#8、#9、#10）整理；PR 裡看不到的內容（出席、討論、反思）標成「待補」，請當時在場的成員補上。
+> **事後補寫：**沒有開 walking skeleton session，也沒有填 worksheet。本頁在 2026-11-29 依 GitHub 上的 PR 紀錄（#8、#9、#10）和成員的說明整理。
 
 - Merged PR：[#8 CP2: shared team scaffold, API contract and work boundaries](https://github.com/Day-Aaron-661/CSIC2026/pull/8)（Wyatt 開於 2026-11-17，Joey approve，2026-11-20 merge）
 - 後續：[#9](https://github.com/Day-Aaron-661/CSIC2026/pull/9)（新人端實作）、[#10](https://github.com/Day-Aaron-661/CSIC2026/pull/10)（修正 #9 的 base branch，把新人端 merge 進 `main`，Aaron）
-- 出席：待補
+- 進行方式：**沒有開 session。**Wyatt 開 #8，四位成員在群組上確認沒有問題後，就各自認領 A/B/C/D 開始分工。
 
 ## 1. 一句話
 
@@ -36,6 +36,8 @@
 
 ## 6. 團隊檢查與反思
 
-待補。PR 紀錄只看得到 Joey 的 approve，沒有留言或討論。請在場的成員補上：當天誰在、各自負責什麼、遇到什麼問題、學到什麼。
+沒有一起做團隊檢查。四位成員在群組上確認 #8 沒有問題，PR 上只有 Joey 的 approve，沒有留言或討論；檢查的內容沒有留下紀錄。
 
-外部 review（#19，2026-11-23）指出：這個分工讓「把 B 的 AI 接到 A 的 API」沒有人負責，`main` 上的 AI 一直到 #24（2026-11-28）才接上。這是 walking skeleton 之後回頭看到的問題。
+回頭看，沒有一起把整條路徑連起來，造成兩個問題：
+- #9（新人端）的 base branch 選錯，靠 #10 才 merge 進 `main`。
+- 外部 review（#19，2026-11-23）指出：這個分工讓「把 B 的 AI 接到 A 的 API」沒有人負責，`main` 上的 AI 一直到 #24（2026-11-28）才接上。如果當時一起開 session、由四個人一起把各自的部分接上，這兩個問題應該會更早發現。
