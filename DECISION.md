@@ -149,3 +149,18 @@
 **What:** B 會拿掉 `ai_answer` 結尾的「Sources: [1] 檔名」文字，來源只透過結構化的 `citations` 回傳。為了不影響 CP2 已完成的 prototype，程式修改在 CP2 截止後另開 PR；在那之前，Mentor 核准前可以手動刪掉那段文字（已核准答案重用時，B 已經會先清掉 `[n]` 和 Sources）。相關 issue：#29。
 **Why:** 當初附上 Sources 文字，是因為前端還不會顯示 `citations`；C 的 #18 已經會顯示結構化的引用，文字版的 Sources 會重複出現，Mentor 沒刪就核准時還會進到核准答案。由 B 在產生答案時拿掉，D 的預填和其他前端都不用另外處理。
 **Led by:** Joey (B)
+
+## 2026-11-29 — 修改 SYSTEM_PROMPT 規則 3：說「資料裡沒有」的句子不附引用
+**What:** 修改 B 負責的 `backend/app/ai/prompts.py`，在 `SYSTEM_PROMPT` 規則 3 後面加兩行：「Do not put citations on a statement that information is missing; cite only passages that actually support what you say.」SHA-256 前 12 碼從 `fde83b81627e` 變成 `8e06712f9047`。同時在 prompt test suite 加上檢查 `no_citation_on_missing`（說資料裡沒有的句子不能帶 `[n]`），套用在完全沒有答案的 E3、E4、S2、S6。這個修正**沒有消除問題**，仍保留修改，並把它列為已知失敗模式。過程與原始回覆見 `docs/PROMPT_TEST_RESULTS.md` 4.4、4.5、5.1。
+**Why:** prompt 測試第 2 輪的 S2（「What is the best server-side language to learn?」）中，模型說資料裡沒有答案，卻在同一句引用全部 4 個段落 `[1][2][3][4]`。adapter 會把它們做成 `Sources:` 清單附在答案後面，新人和 Mentor 會以為這些文件支持這句話。修正前（第 3a 輪）E3、E4、S2、S6 各 5 次中，S2 失敗 2 次；修正後（第 3b 輪）S2 5 次都通過，但 S6 失敗 1 次，模式相同。20 次裡從 2 次變成 1 次，次數太少，不能證明有改善；但新規則跟原本規則 2「只引用支持內容的段落」方向一致，沒有觀察到副作用，所以保留，並靠 Mentor 審核攔下這類答案。修正後的 prompt 只重跑了這 4 個案例，其他 14 個案例還沒重跑，延到 CP3（見下一筆）。
+**Led by:** 張予綸（修改 B 負責的檔案，PR 中請 B review）
+
+## 2026-11-29 — Prompt 修正的後續測試延到 CP3
+**What:** 2026-11-29 的修正循環（`docs/PROMPT_TEST_RESULTS.md` 第 3a、3b 輪）之後，以下測試在 CP3 進行，CP2 不做：
+1. **更具體的 prompt 修正：** 把規則 3 新增的兩行改成直接給出沒有引用的句型（例如「The context does not mention <topic>.」，後面不加 `[n]`），並說明不要因為段落有提供就引用。修改後 E3、E4、S2、S6 各跑 10 次。這個問題大約 5%～10% 的機率才出現，所以每案例需要比 5 次更多的執行次數才看得出差別。
+2. **全部案例重跑：** 用當時的 prompt 把 18 個案例（T1–T4、E1–E8、S1–S6）各跑 3 次，確認其他案例沒有因為 prompt 修改而退步。
+3. **用 Claude 跑整套測試：** CP2 的結果只代表 Gemini `gemini-3.5-flash-lite`；demo 預定使用的 Claude（2026-11-27 的決策）還沒測過，取得 API key 後執行 `CP2_PROMPT_TESTS=claude`。
+
+**Why:** CP2 的修正循環已經有一輪完整紀錄（發現 → 修正 → 重跑），修正沒有成功也照實記錄。繼續測試需要再修改 B 的 prompt，加上約 190 次呼叫，在 CP2 結束前做不完，所以延到 CP3。
+**Led by:** 張予綸
+
