@@ -164,3 +164,13 @@
 **Why:** CP2 的修正循環已經有一輪完整紀錄（發現 → 修正 → 重跑），修正沒有成功也照實記錄。繼續測試需要再修改 B 的 prompt，加上約 190 次呼叫，在 CP2 結束前做不完，所以延到 CP3。
 **Led by:** 張予綸
 
+## 2026-11-29 — C 新人端區分 AI 草稿、Mentor 審核答案與引用來源（補記 #18）
+**What:** 新人頁面以 `status` 和 `ai_status` 明確區分「未審核 AI 草稿」、「AI 生成失敗」、「Demo placeholder」與「Mentor-reviewed answer」。核准後優先顯示 `reviewed_answer`，原始 `ai_answer` 留在可展開的「Original draft」供比對。結構化 `citations` 只標為 **AI draft 的來源、尚未獨立驗證**；不把原始 AI 引用直接當作 Mentor 修改後答案的證據。來源欄位缺失或格式不合法時安全降級，不編造來源。相關實作：[#9](https://github.com/Day-Aaron-661/CSIC2026/pull/9)、[#18](https://github.com/Day-Aaron-661/CSIC2026/pull/18)，`frontend/src/features/newcomer/QuestionCard.jsx`、`docs/NEWCOMER_HANDOFF.md`。
+
+**Why:** 此工具採「AI 起草、Mentor 把關」流程；若核准後直接用同一段顯示方式呈現 AI 草稿與人工答案，或把 AI 草稿的來源掛到 Mentor 改寫後的答案上，新人容易誤判答案已獲文件支持。明確標示內容狀態與引用歸屬，能讓新人知道何時仍需等待審核，也方便核對改寫前後的差異。
+
+**Alternative considered:** 只保留最新答案、隱藏原始 AI 草稿；或將 `ai_answer` 結尾的 `Sources:` 文字直接當作所有版本的來源。前者失去改寫對照，後者會把 AI 引用錯誤歸屬給人工核准答案，也可能與結構化 `citations` 重複，因此不採用。
+
+**Verification / limits:** #18 的瀏覽器測試覆蓋引用欄位、失敗／placeholder 狀態與舊版 API 相容性；[#26](https://github.com/Day-Aaron-661/CSIC2026/issues/26#issuecomment-7242899103) 對合併後 `main` 做整合測試。自動化測試採模擬模型回應，不等於已驗證外部模型的每條引用是否正確。
+
+**Led by:** 許懷仁（Wyatt，C／Newcomer UI）。這是對 #9、#18 已實作選擇的補記，不表示另開會議或已取得全員新的共識。
