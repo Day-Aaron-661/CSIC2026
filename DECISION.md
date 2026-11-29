@@ -16,6 +16,48 @@
 
 **Why:** 三位實驗室成員的訪談顯示，新人難以判斷哪些程式與自己的任務相關，而直接問 Mentor 成本高且重複、一般 LLM 缺乏專案背景且未經審核；因此設計結合 Mentor 審核與解答複用的工具，並以上手時間與對 Mentor 的依賴程度作為可量化的評估指標。團隊運作規則則讓決策、完成標準與溝通方式有明確依據。
 
+## 2026-11-19 — Mentor 審核框預填 AI 草稿
+**Led by:** 張予綸（與 Claude Code 討論後決定）
+**What:** Mentor 每題的答案輸入框，一開始就預填該題的 `ai_answer`，Mentor 修改後再按 Approve。AI 草稿不會自動批准，一定要 Mentor 按下 Approve。（#11）
+**Why:** Mentor 在草稿上修改，比從頭寫快，符合「AI 起草、Mentor 審核」的設計。捨棄的方案是答案框留空、草稿另外顯示，這樣 Mentor 每次都要複製貼上。已知限制：接上真的 AI 後，`ai_status="failed"` 時預填的會是失敗說明文字，見 2026-11-23「`ai_status` 的 Mentor 端處理另開 PR3」。
+
+## 2026-11-20 — Demo placeholder 草稿暫時不擋批准
+**Led by:** 張予綸
+**What:** 預填的草稿如果是 `[DEMO PLACEHOLDER — NOT AI GENERATED]`，目前 Mentor 仍然可以直接批准。檢查函式和停用 Approve 的程式已經寫好，但先註解掉（`frontend/src/features/mentor/ReviewCard.jsx`）。（#11）
+**Why:** CP2 時後端還沒接上 AI，所有草稿都是 placeholder，這時候擋批准，demo 就沒辦法跑完整個流程。有了 `ai_status` 之後，`placeholder` 要擋批准還是多一步確認，待團隊決定；決定後由 D 改用 `ai_status` 判斷，不再比對文字。
+
+## 2026-11-20 — Mentor 待審佇列自動刷新
+**Led by:** 張予綸
+**What:** 頁面可見時每 5 秒刷新一次，頁面隱藏時暫停，回到頁面時立刻刷新。每次讀取最多等 15 秒，同一時間只有一個讀取，也保留手動 Refresh。刷新時保留 Mentor 正在編輯的草稿；題目被其他 Mentor 批准時顯示提示，不會無聲消失。（#11）
+**Why:** 跟新人端的輪詢做法一致，用兩個瀏覽器 demo 時兩邊都會即時更新。捨棄的方案：只有手動 Refresh（Mentor 會漏看新題目）。
+
+## 2026-11-21 — #11 review 修正：批准進行中照常刷新佇列
+**Led by:** 張予綸（回應 reviewer 的 Request changes）
+**What:**
+- 批准請求還沒回來時，佇列照常刷新。正在批准的那張卡片原樣保留，這次 session 已經批准成功的題目，從讀取結果裡濾掉。
+- 讀取進行中又需要重讀時（例如同時批准兩題），先記下來，這次讀完立刻再讀一次，409 的提示才不會晚到。
+- 提示文字：批准失敗後又從佇列消失的題目，改用中性說法；錯誤訊息拿掉「Retrying is safe」。
+- reviewer 第 5 點（placeholder 一鍵就能批准）不在 #11 改，見 2026-11-20「Demo placeholder 草稿暫時不擋批准」。（#11）
+
+**Why:** 原本批准卡住時，整個佇列會停止更新。採用的修法只改 `features/mentor/`，不用動共用的 `api.js`。捨棄的方案是在 `api.js` 加取消機制，這樣 #11 要先跟隊友協調共用 API，範圍會變大。
+
+## 2026-11-21 — 重用已核准答案：相似答案提示、一鍵帶入、搜尋
+**Led by:** 張予綸
+**What:** 每張待審卡片列出最多 3 筆相似、而且已經由 Mentor 核准的問答。按「Use as starting point」可以把舊答案帶進答案框；如果草稿已經改過，會先確認再覆蓋。帶入後仍要 Mentor 按 Approve。另外提供搜尋框，可以查所有已核准的答案（唯讀）。批准成功後會重讀已核准清單，剛核准的答案下一題就能用。（#14）
+**Why:** 直接對應 Problem：「Mentor 需反覆回答相似的基礎問題」。後端已經有 `GET /api/knowledge`，不用改後端。後端或 AI 的語意檢索（B）、新人端顯示重用的答案（C）不在範圍內。
+
+## 2026-11-21 — 相似答案用前端關鍵字比對，不用 AI
+**Led by:** 張予綸
+**What:** 在前端計算關鍵字重疊分數：拉丁字母和韓文以單字為單位，漢字和日文假名兩字一組，並去掉停用詞和重音符號。卡片配對和搜尋共用同一個函式，介面上標示「keyword match, not AI」。搜尋時如果拆不出關鍵字（例如只輸入一個中文字），改用子字串比對。（#14，子字串備援是 review 後加的）
+**Why:** 不改後端，也不用等 B 的檢索，CP2 前做得完；介面明確標示不是 AI，避免 Mentor 誤會。代價是同一個問題換種說法可能配不到，B 的後端檢索成熟後可以替換。捨棄的方案：A 的 `/api/knowledge?q=` 是整串文字的子字串比對，多個關鍵字或換個說法就找不到；搜尋拆不出關鍵字時提示「請輸入更具體的關鍵字」，不如直接用子字串比對給結果實用。
+
+## 2026-11-21 — 批准請求逾時後不自動重送
+**Led by:** 張予綸
+**What:** #11 刻意不改 `api.js`，所以批准請求沒有逾時。#14 再替 `api.js` 的 `review()` 和 `knowledge()` 加上可選的 `{ signal }`（HTTP 不變，`docs/API_CONTRACT.md` 同步更新）。批准超過 15 秒沒有回應時，顯示「no reply after 15 seconds; it may still have been saved」、保留草稿、重讀佇列，不會自動重送。（#11、#14）
+**Why:** 分兩個 PR 做，#11 就不用先跟隊友協調共用 API。逾時不代表失敗，後端可能已經存好；自動重送可能造成重複批准，或回 409 讓 Mentor 困惑。重讀佇列可以確認實際狀態。
+
+**Why:** 這三個 PR 都改動 Mentor 端依賴的 API 或行為（`ai_status`、審核的 409、AI 草稿內容），由負責 Mentor 端的成員檢查相容性最直接。
+
 ## 2026-11-21 — 資料庫 schema 版本管理與 SQLite WAL
 **What:** 用 SQLite 的 `PRAGMA user_version` 記錄 schema 版本，啟動時依序執行 migration，舊的資料庫檔案會自動升級、資料不會遺失；如果資料庫版本比程式碼新，server 拒絕啟動。SQLite 開啟 WAL 模式。相關 PR：#12、#13。
 **Why:** 組員本機已經有 scaffold 時期的資料庫，升級時不能要求大家刪檔重來；WAL 讓新人頁面的輪詢讀取和 Mentor 的審核寫入不會互相卡住。改用 ORM/Alembic 或 PostgreSQL 對這個 demo 太重，所以不採用。
@@ -36,26 +78,6 @@
 **Why:** 先把審核紀錄完整留下，之後要做「修改答案」時不必再改 schema；同一個交易保證不會只更新一半，寫入鎖讓兩個 Mentor 同時審核時剛好一個成功、一個 409。修改已核准答案需要團隊先決定規則（誰能改、新人看哪一版），前端也還沒有畫面，所以暫不開放。
 **Led by:** Vincent (A)
 
-## 2026-11-23 — 只擋原封不動的 AI 失敗說明，佔位答案仍可核准
-**What:** Mentor 核准時，如果答案和 AI 失敗的固定說明文字完全一樣（前後空白不計），後端回 422；demo 用的佔位答案（placeholder）仍然可以直接核准。待審佇列（`status=pending`）不設預設筆數上限。相關 PR：#12（D 在 #12 的 review 中提出）。
-**Why:** 失敗說明不是答案，原封不動核准會讓新人看到一則「Mentor 審核過」、卻沒有人寫過的回答。佔位答案在接上真正的 AI 前是 demo 流程的一部分，先保留；之後是否也要擋，等團隊決定。佇列不設上限，是為了讓等最久的題目不會被擠出畫面。
-**Led by:** Vincent (A)
-
-## 2026-11-24 — 本輪 code review 與 merge 流程
-**What:** 本輪由 code steward（Vincent）負責 merge；steward 自己的 PR 交給其他組員 review（#12、#13 由 D 提出 review 意見、B approve）。merge 一律用一般 merge commit，堆疊 PR 依賴的分支在下游 PR merge 前不刪除；merge 前確認 PR head 和 approve 的版本一致、CI 通過，並在本機把 PR 和最新的 `main` 合起來跑過測試。
-**Why:** 依 CP1 的 definition of done，程式碼要經 steward approve 並 merge；steward 不審自己的程式，避免球員兼裁判。保留 merge commit 和分支，堆疊 PR 改 base 時不會出錯，也方便追蹤每個 PR 的內容。
-**Led by:** Vincent (A, code steward)
-
-## 2026-11-27 — 用 CP2_AI 切換 AI，改用 Claude 並保留 Gemini
-**What:** 後端用環境變數 `CP2_AI` 選擇草稿來源：`placeholder`（預設）、`claude` 或 `gemini`。`claude` 透過 Anthropic API（`claude-opus-5-5`）呼叫，接在 B 的 `RagGenerator` pipeline 上，B 的檢索、prompt 和引用檢查不變；`gemini` 保留 B 原本的 adapter。兩種模式都會檢索 Mentor 核准過的答案。值打錯時 server 拒絕啟動。demo 用的 API key 尚待取得（TODO）。相關 PR：#24。
-**Why:** 課堂提供 Claude 的使用資源，所以改用 Claude 產生草稿。做法上只多接一個呼叫函式，不必改寫 B 已經 merge 的程式，B 的 Gemini adapter 也保留下來，可以比較或備援。預設維持佔位答案，CI 和沒有 key 的組員不受影響；值打錯就停止啟動，避免 demo 時在沒人發現的情況下退回佔位答案。
-**Led by:** Vincent (A)
-
-## 2026-11-27 — 中文引用格式問題先列為 minor issue
-**What:** #16 review 時發現：接在中文字後面的引用標記（例如「資料夾[1]」）不會被辨識為引用。這次先列為 minor issue，不擋 #16 merge，由 B 之後修正（review 中已附一行修法）。
-**Why:** 修正只要改一行，且不影響英文答案和其他功能；先讓 AI 功能整合進 `main`，避免卡住後續的接線和 demo 準備。
-**Led by:** Vincent (A, code steward)
-
 ## 2026-11-22 — 檢索用 BM25 加上 LLM 改寫查詢，不用向量檢索
 **What:** B 的檢索（`backend/app/ai/retriever.py`）分兩路：原問題直接做 BM25 關鍵字比對；另外請 LLM 把問題改寫成檢索用的關鍵字，再做一次 BM25；兩路結果用 RRF（Reciprocal Rank Fusion）合併，取前 4 段。改寫失敗時只用原問題。Markdown 依標題切段、其他檔案依空行切段，每段最多 800 字元；英文去掉虛詞，程式名稱拆成 camelCase / snake_case 的組成字，中文兩字一組。Mentor 核准過的答案也放進檢索，來源標成 `knowledge#<id>`。相關 PR：#15、#16。
 **Why:** 新人的問題同時有「精確名詞」（檔名、指令、函式名稱）和「換句話說」兩種。BM25 抓精確名詞，LLM 改寫補上換句話說。不採用向量檢索（embedding），因為要另外下載模型或使用第二個付費服務，CI 每次也要重新安裝；只用 BM25 則在 Week 9 Lab 的結果中會漏掉換句話說的問題。整個檢索不新增任何套件。
@@ -71,15 +93,52 @@
 **Why:** Gemini 有免費額度，放多個 key 輪替可以撐過開發和測試，也能在 Claude 無法使用時當備援。key 只放在本機檔案，不會進 git，也不會出現在錯誤訊息和 log 裡。
 **Led by:** Joey (B)
 
+## 2026-11-23 — 只擋原封不動的 AI 失敗說明，佔位答案仍可核准
+**What:** Mentor 核准時，如果答案和 AI 失敗的固定說明文字完全一樣（前後空白不計），後端回 422；demo 用的佔位答案（placeholder）仍然可以直接核准。待審佇列（`status=pending`）不設預設筆數上限。相關 PR：#12（D 在 #12 的 review 中提出）。
+**Why:** 失敗說明不是答案，原封不動核准會讓新人看到一則「Mentor 審核過」、卻沒有人寫過的回答。佔位答案在接上真正的 AI 前是 demo 流程的一部分，先保留；之後是否也要擋，等團隊決定。佇列不設上限，是為了讓等最久的題目不會被擠出畫面。
+**Led by:** Vincent (A)
+
+## 2026-11-23 — `ai_status` 的 Mentor 端處理另開 PR3（規劃中，尚未實作）
+**Led by:** 張予綸
+**What:** A 的 #12 加入 `ai_status`（placeholder／ok／failed）後，#11、#14 不跟著改，由 D 另開 PR3 處理：
+- `failed`：答案框留空，顯示失敗原因，停用 Reset，避免 Mentor 直接核准失敗說明文字。
+- `placeholder`：等團隊決定要擋批准還是多一步確認。
+- `ok`：維持預填。
+- 題目從佇列消失時，先查 `GET /api/questions/{id}` 的實際狀態，確認是 `approved` 才顯示「已被審核」，避免佇列被 `limit` 截斷時誤報。
+
+**Why:** A 的改動向下相容，#11、#14 不改也能正常運作；分開做可以讓一個 PR 只做一件事。#24 接上真的 AI 後，`failed` 會變成常見情況，所以 PR3 要優先做。
+
 ## 2026-11-23 — 找不到相關文件時回傳 failed，不讓 LLM 硬答
 **What:** 檢索不到任何相關段落時，不呼叫 LLM，直接回傳 `failed`，錯誤代碼 `no_context`。其他失敗也只回傳簡短的錯誤代碼：`llm_not_configured`（沒有 key）、`llm_error:<類型>`、`empty_response`、`empty_question`、`pipeline_error:<類型>`；A 會把題目存成 `ai_status="failed"`，交給 Mentor 回答。相關 PR：#16。
 **Why:** `ai_status="ok"` 應該只代表「真的有根據文件產生的草稿」。沒有文件可依據時讓 LLM 自由回答，等於產生無法核對的答案；直接標成失敗，新人會看到 A 定義的固定說明，題目照樣進 Mentor 審核。錯誤代碼不含路徑、prompt 或 key，可以安全地存進資料庫。
 **Led by:** Joey (B)
 
+## 2026-11-24 — 本輪 code review 與 merge 流程
+**What:** 本輪由 code steward（Vincent）負責 merge；steward 自己的 PR 交給其他組員 review（#12、#13 由 D 提出 review 意見、B approve）。merge 一律用一般 merge commit，堆疊 PR 依賴的分支在下游 PR merge 前不刪除；merge 前確認 PR head 和 approve 的版本一致、CI 通過，並在本機把 PR 和最新的 `main` 合起來跑過測試。
+**Why:** 依 CP1 的 definition of done，程式碼要經 steward approve 並 merge；steward 不審自己的程式，避免球員兼裁判。保留 merge commit 和分支，堆疊 PR 改 base 時不會出錯，也方便追蹤每個 PR 的內容。
+**Led by:** Vincent (A, code steward)
+
 ## 2026-11-24 — 文件資料夾排除金鑰檔，文件只在變動時重新讀取
 **What:** 讀取文件時排除金鑰和憑證類檔案（`credentials*`、`*secret*`、`service-account*`、`.env`、`.env.*`、`*.pem`、`*.key`、`gemini_api_keys*` 等，`.env.example` 除外），也不讀取指到文件資料夾以外的 symlink；走訪資料夾時直接略過 `node_modules`、`.git` 等目錄。切好的段落依檔案的修改時間快取，文件沒變動時不重新讀取。相關 PR：#16（回應 #15、#16 的 review）。
 **Why:** 文件內容會送進 LLM，也可能被引用到新人看到的答案裡，金鑰檔一旦被讀進去就會外流。每題都重新掃描和切段會吃掉 30 秒的時間預算，快取讓文件多的時候也不會變慢。
 **Led by:** Joey (B)
+
+## 2026-11-27 — 用 CP2_AI 切換 AI，改用 Claude 並保留 Gemini
+**What:** 後端用環境變數 `CP2_AI` 選擇草稿來源：`placeholder`（預設）、`claude` 或 `gemini`。`claude` 透過 Anthropic API（`claude-opus-5-5`）呼叫，接在 B 的 `RagGenerator` pipeline 上，B 的檢索、prompt 和引用檢查不變；`gemini` 保留 B 原本的 adapter。兩種模式都會檢索 Mentor 核准過的答案。值打錯時 server 拒絕啟動。demo 用的 API key 尚待取得（TODO）。相關 PR：#24。
+**Why:** 課堂提供 Claude 的使用資源，所以改用 Claude 產生草稿。做法上只多接一個呼叫函式，不必改寫 B 已經 merge 的程式，B 的 Gemini adapter 也保留下來，可以比較或備援。預設維持佔位答案，CI 和沒有 key 的組員不受影響；值打錯就停止啟動，避免 demo 時在沒人發現的情況下退回佔位答案。
+**Led by:** Vincent (A)
+
+## 2026-11-27 — 中文引用格式問題先列為 minor issue
+**What:** #16 review 時發現：接在中文字後面的引用標記（例如「資料夾[1]」）不會被辨識為引用。這次先列為 minor issue，不擋 #16 merge，由 B 之後修正（review 中已附一行修法）。
+**Why:** 修正只要改一行，且不影響英文答案和其他功能；先讓 AI 功能整合進 `main`，避免卡住後續的接線和 demo 準備。
+**Led by:** Vincent (A, code steward)
+
+## 2026-11-28 — 擔任 #12、#13、#24 的 code steward
+**Led by:** 張予綸
+**What:** 擔任以下三個 A 的後端 PR 的 code steward：
+- #12（versioned schema、AI hook boundary、idempotent submit），2026-11-23：把 D 的 #11、#14 跟 #12 試合併測試，沒有衝突，留下 Comment review。指出待審列表預設只回傳 100 題，超過時最舊的題目不會出現在 Mentor 佇列；也提出 `ai_status="failed"` 的說明文字可以被原封不動核准，以及 `API_CONTRACT.md` 同一段文字的協調。（Approve 由 193193 送出）
+- #13（審核狀態轉換、審核歷史），2026-11-23：測試跟 D 的相容性，沒有發現問題，留下 Comment review。確認 `GET /api/questions/{id}/reviews` 的格式足以顯示審核紀錄，並說明如果要開放修改已核准答案，後端需要擴充哪些地方。（Approve 由 193193 送出）
+- #24（用 `CP2_AI` 選擇 AI generator、加入 Claude），2026-11-28：跟當時的 main 合併測試，後端 102 passed、1 skipped，前端 build 成功、e2e 45 passed，並實際操作沒有 key、模型正常回覆、`CP2_AI` 打錯字三種情況。留下 4 則逐行建議（呼叫逾時、profile 設定錯誤時的錯誤代碼、AI 與 Mentor 讀取的已核准答案筆數不同、草稿附帶的 Sources 段），之後 Approve。
 
 ## 2026-11-29 — 送進 LLM 的資料與 API 方案
 **What:** 每題會把新人的問題、檢索到的文件段落和 Mentor 核准過的答案送到外部的 LLM 服務。demo 以 Anthropic API（`CP2_AI=claude`）為主，依 [Anthropic 的說明](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)，預設不會把輸入和輸出拿來訓練模型。備援的 Gemini 目前使用免費額度，依 [Gemini API 條款](https://aistudio.google.com/docs/terms)，免費服務的輸入和輸出會被 Google 用來改進產品，也可能由人工審查，條款明確要求不要送出敏感、機密或個人資料；付費服務（Cloud 專案綁定計費帳戶）則不會用來改進產品，只為防範濫用保留有限期間的紀錄。因此使用免費的 Gemini 時，文件資料夾只放專案本身的說明文件（例如 `docs/`），不放內部或機密文件；要放內部文件，必須使用 Claude API 或付費的 Gemini 方案。
