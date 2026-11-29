@@ -1,6 +1,6 @@
 # CSIC2026 — CP2 Team Scaffold
 
-**Status:** CP2 prototype in progress, **not** a finished AI product. The newcomer workspace supports question submission, shared history, review filters and automatic status updates against the persistent API. The mentor review queue pre-fills each answer with the draft for editing, checks for new questions automatically and approves each question at most once. Mentors also see previously approved answers to similar questions (keyword match, not AI) that they can reuse as a starting point, can search all approved answers, and get a clear error when an approval receives no reply. Answers are still explicitly labeled placeholders; RAG, citations, prompt tests and authentication remain future work.
+**Status:** CP2 prototype in progress, **not** a finished AI product. The newcomer workspace supports question submission, shared history, review filters and automatic status updates against the persistent API. The mentor review queue pre-fills each answer with the draft for editing, checks for new questions automatically and approves each question at most once. Mentors also see previously approved answers to similar questions (keyword match, not AI) that they can reuse as a starting point, can search all approved answers, and get a clear error when an approval receives no reply. With `CP2_AI=gemini` or `claude` (see below), each question gets an AI draft built from retrieved project documents and mentor-approved answers, with citations; the default `CP2_AI=placeholder` stores a labeled placeholder instead. Drafts are never shown as approved until a mentor approves them. Both Gemini and Claude have been tested with real model calls; the full end-to-end run on `main` (#26) used Gemini. Authentication remains future work. Known open issues: #29, #34 and #35.
 
 ## Run locally
 
@@ -29,15 +29,16 @@ Backend settings (environment variables): `CP2_DB_PATH` (SQLite file, default `b
 By default the backend stores a placeholder draft (`CP2_AI=placeholder`), so no key is needed for development, tests or CI. To draft answers with Claude through B's retrieval pipeline (`backend/app/ai/`):
 
 ```bash
-# TODO(team): get an Anthropic API key for the demo machine. Never commit it.
-export ANTHROPIC_API_KEY=...   # or run `ant auth login` once
+# Set the Anthropic API key in this terminal only. Never commit it or put it in a file in the repo.
+export ANTHROPIC_API_KEY=...
 cd backend
-CP2_AI=claude CP2_AI_DOCS_DIR=../docs uvicorn app.main:app --reload
+CP2_AI=claude CP2_AI_DOCS_DIR=/path/to/project-docs uvicorn app.main:app --reload
 ```
 
-- `CP2_AI_DOCS_DIR` is the folder of project documents the AI may cite (default `backend/app/ai/documents/`, empty). Mentor-approved answers are searched too.
+- `CP2_AI_DOCS_DIR` is the folder of project documents the AI may cite (default `backend/app/ai/documents/`, empty). Every subfolder is searched. Mentor-approved answers are searched too.
+- **Do not point it at this repository's whole `docs/` folder.** `docs/prompt_tests/` and `docs/PROMPT_TEST_RESULTS.md` hold prompt-test logs with synthetic facts and injected instructions, and the AI would cite them as project documents. Use a copy without them, for example `rsync -a --exclude prompt_tests --exclude PROMPT_TEST_RESULTS.md docs/ /tmp/cp2-docs/`.
 - Model settings: `CP2_CLAUDE_MODEL` (default `claude-opus-5-5`) and `CP2_CLAUDE_EFFORT` (default `low`; each draft makes two calls that must finish within `CP2_AI_TIMEOUT`). If the model declines a request, the API retries it on a fallback model in the same call (`fallbacks: "default"`).
-- `CP2_AI=gemini` still runs B's original Gemini adapter (keys in `backend/app/ai/gemini_api_keys.txt`).
+- `CP2_AI=gemini` still runs B's original Gemini adapter (keys in `backend/app/ai/gemini_api_keys.txt`, gitignored; copy `gemini_api_keys.example.txt` and add one key per line). This is the mode tested end to end in #26.
 - When nothing relevant is found, or the model is unavailable, the question is still saved with `ai_status="failed"` and a reason in `ai_error` (for example `no_context`, `llm_not_configured` or `llm_error:APIConnectionError`) for the mentor to answer. `GET /api/health` reports the active `mode`. An unknown `CP2_AI` value stops the server at startup.
 
 ## Verify
@@ -61,8 +62,8 @@ See [Newcomer implementation and handoff](docs/NEWCOMER_HANDOFF.md) for the C sc
 
 | Owner | Area | First implementation PR | Second implementation PR |
 |---|---|---|---|
-| Available (A) | `backend/app/` | Data/API robustness, schema | Review state transitions, persistence tests |
-| Available (B) | `backend/app/ai/` (new) | Document retrieval + model adapter | Failure handling, citations, prompt regression tests |
+| Vincent (A) | `backend/app/` | Data/API robustness, schema | Review state transitions, persistence tests |
+| Joey (B) | `backend/app/ai/` | Document retrieval + model adapter | Failure handling, citations, prompt regression tests |
 | Wyatt (C) | `frontend/src/features/newcomer/` | Newcomer question and answer UI | Refresh/status flow, error and accessibility UX |
 | Aaron (D) | `frontend/src/features/mentor/` | Mentor queue/review UI | Verified knowledge lookup/reuse |
 
