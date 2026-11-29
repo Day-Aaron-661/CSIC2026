@@ -16,6 +16,11 @@
 
 **Why:** 三位實驗室成員的訪談顯示，新人難以判斷哪些程式與自己的任務相關，而直接問 Mentor 成本高且重複、一般 LLM 缺乏專案背景且未經審核；因此設計結合 Mentor 審核與解答複用的工具，並以上手時間與對 Mentor 的依賴程度作為可量化的評估指標。團隊運作規則則讓決策、完成標準與溝通方式有明確依據。
 
+## 2026-11-17 — Walking skeleton：AI 先用 placeholder，只連起提問到核准
+**What:** walking skeleton（#8）只連起「新人提問 → 存進 SQLite → Mentor 核准 → 新人看到答案」這條路徑。AI 回答用明確標示的 placeholder 假裝，RAG 檢索、引用、已核准答案的重用、登入驗證都先砍掉，列為「Still missing」。同時定下 A/B/C/D 的分工資料夾。詳見 `docs/walking_skeleton.md`。
+**Why:** 先讓兩個人能在同一個 API 上完成提問和審核，四個人再各自在自己的資料夾往上加功能。代價是把 AI 接到 API 的工作落在 A、B 之間沒有人負責，一直到 #24（2026-11-28）才接上（#19 指出）。本條依 #8 的 PR 紀錄於 2026-11-29 補記。
+**Led by:** Wyatt (C)
+
 ## 2026-11-19 — Mentor 審核框預填 AI 草稿
 **Led by:** 張予綸（與 Claude Code 討論後決定）
 **What:** Mentor 每題的答案輸入框，一開始就預填該題的 `ai_answer`，Mentor 修改後再按 Approve。AI 草稿不會自動批准，一定要 Mentor 按下 Approve。（#11）
@@ -174,3 +179,24 @@
 **Verification / limits:** #18 的瀏覽器測試覆蓋引用欄位、失敗／placeholder 狀態與舊版 API 相容性；[#26](https://github.com/Day-Aaron-661/CSIC2026/issues/26#issuecomment-7242899103) 對合併後 `main` 做整合測試。自動化測試採模擬模型回應，不等於已驗證外部模型的每條引用是否正確。
 
 **Led by:** 許懷仁（Wyatt，C／Newcomer UI）。這是對 #9、#18 已實作選擇的補記，不表示另開會議或已取得全員新的共識。
+
+## 2026-11-29 — CP2 merge day：merge plan 與結果
+**What:** 開著的 PR：#31（D 的 DECISION 條目）、#32（B 的 DECISION 條目）、#30（使用者測試與設計理由）、#33（prompt 測試與說明卡）、#28（Wyatt 的備援原型）；當天又開了 #36、#37、#38、#39。
+- **順序：**#31 → #32 → #30 → #33 → #39、#37 → #36。#31、#32、#33 都在 `DECISION.md` 最後加條目，依序 merge，衝突由 steward 解；#36 是整體狀態的總結，最後 merge。
+- **預期衝突：**#32、#33 與前一個 PR 在 `DECISION.md` 衝突。解法：兩邊條目都保留，依日期排序。
+- **不 merge：**#28（標題寫明是備援，不要 merge）、#38（與 #36 重複，作者自行關閉）。
+- **今天的「完成」：**所有 CP2 的 PR 進 `main`、CI 通過；合併後的 `main` 用真的模型跑完整流程（#26）；剩下的問題開成 issue。
+
+**結果：**7 個 PR 全部 merge（最後是 #36，`b6d9060`），CI 通過。衝突只發生在預期的 #32、#33。#26 在 `e06c73d` 用真的 Gemini 跑完，沒有阻擋流程的錯誤。#33 修改了 B 的 `prompts.py`，因時間不夠在 B review 前 merge。留到 Phase 3 的 issue：#29、#34、#35、#40。過程與反思見 `docs/merge_day.md`。
+**Why:** 四份 DECISION 條目和 #33 都在截止日才開 PR，又都改同一個檔案尾端，先排順序才能讓衝突可預期、解法一致。
+**Led by:** Vincent (A, code steward)
+
+## 2026-11-29 — CP2 各成員的 code steward 紀錄
+**What:** 依 GitHub 的 review 紀錄，整理每位成員在 CP2 擔任 code steward（review 並 approve，附具體意見）的 PR：
+- **Vincent (A)：**#11、#14（D）、#15、#16（B）、#18（C），都附有逐行意見。11/29 merge day 的 #31、#32、#33、#37、#39 只有 approve、沒有留言（review 意見只在本地討論，因時間沒有發到 PR 上），不算在內。#16 的中文引用問題見 2026-11-27 的條目。
+- **Aaron (D)：**#12、#13、#24（A），見 2026-11-28 的條目。
+- **Joey (B)：**#12、#13（A），從 B 的角度確認 `ai_hook` 介面、`failed` 的處理與已核准答案的讀法，並 approve；approve 並 merge #8（walking skeleton）。
+- **Wyatt (C)：**#14（D），確認 C、D 的流程和逾時處理一致；#30（A），確認兩場使用者測試的紀錄與設計理由的對應；#36（A），指出 readiness 文件對 C 的條目狀態要更新。
+
+**Why:** CP2 要求每位成員都擔任過 code steward 並記在 DECISION.md；Vincent 和 Aaron 已有條目，Joey 和 Wyatt 的 review 只留在 PR 上，所以在這裡補齊，連結各 PR 以便對照。
+**Led by:** Vincent (A, code steward)
