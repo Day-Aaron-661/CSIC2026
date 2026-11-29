@@ -14,12 +14,12 @@ Updated: 2026-11-29. This checklist reflects observed repository state; unchecke
 | D — mentor review / knowledge reuse | Aaron | [#11](https://github.com/Day-Aaron-661/CSIC2026/pull/11), [#14](https://github.com/Day-Aaron-661/CSIC2026/pull/14) | Merged |
 | D — prompt documentation card and prompt test suite | Aaron | [#33](https://github.com/Day-Aaron-661/CSIC2026/pull/33) | Merged |
 | User tests and design rationale | Vincent | [#30](https://github.com/Day-Aaron-661/CSIC2026/pull/30) | Merged |
-| Decision log (`DECISION.md`) | A / B / D | [#25](https://github.com/Day-Aaron-661/CSIC2026/pull/25), [#32](https://github.com/Day-Aaron-661/CSIC2026/pull/32), [#31](https://github.com/Day-Aaron-661/CSIC2026/pull/31) | Merged; C's entries not yet submitted ([#23](https://github.com/Day-Aaron-661/CSIC2026/issues/23)) |
-| Team docs: PR template, AI guidelines | — | [#20](https://github.com/Day-Aaron-661/CSIC2026/pull/20), [#21](https://github.com/Day-Aaron-661/CSIC2026/pull/21) | Merged |
+| Decision log (`DECISION.md`) | A / B / C / D | [#25](https://github.com/Day-Aaron-661/CSIC2026/pull/25), [#32](https://github.com/Day-Aaron-661/CSIC2026/pull/32), [#39](https://github.com/Day-Aaron-661/CSIC2026/pull/39), [#31](https://github.com/Day-Aaron-661/CSIC2026/pull/31) | Merged ([#23](https://github.com/Day-Aaron-661/CSIC2026/issues/23) closed) |
+| Team docs: PR template, AI guidelines | — | [#20](https://github.com/Day-Aaron-661/CSIC2026/pull/20), [#21](https://github.com/Day-Aaron-661/CSIC2026/pull/21), [#37](https://github.com/Day-Aaron-661/CSIC2026/pull/37) | Merged |
 
 Owners should choose their own substantive PRs as submission evidence. PRs and review records are different from actual external user tests.
 
-CI on the integrated tip `e06c73d`: [Actions run 46268428647](https://github.com/Day-Aaron-661/CSIC2026/actions/runs/46268428647) passed.
+CI on `e06c73d` (the commit tested in #26): [Actions run 46268428647](https://github.com/Day-Aaron-661/CSIC2026/actions/runs/46268428647) passed. CI on `9d5f8b2` (after the docs-only #39 and #37): [Actions run 46277863156](https://github.com/Day-Aaron-661/CSIC2026/actions/runs/46277863156) passed.
 
 ## 2. Integration status
 
@@ -32,8 +32,8 @@ The AI switch (#24) is merged: `backend/app/main.py` picks the generator from `C
 - [x] End-to-end scenario run on `main` (`e06c73d`) and results recorded in [#26](https://github.com/Day-Aaron-661/CSIC2026/issues/26). An earlier CI-based run on `2fb1b78` used a stubbed model.
 - [x] Two outside-team user tests recorded in `docs/user-testing/` (#30).
 - [x] Claude (`CP2_AI=claude`) tested with real model calls. The full end-to-end run in #26 used Gemini.
-- [ ] C's `DECISION.md` entries (#23).
-- [ ] Owners for the issues found in #26: [#34](https://github.com/Day-Aaron-661/CSIC2026/issues/34) (outdated top-of-page notice) and [#35](https://github.com/Day-Aaron-661/CSIC2026/issues/35) (model adds a DRAFT label that is pre-filled for mentors). Both are planned for after CP2, as is [#29](https://github.com/Day-Aaron-661/CSIC2026/issues/29).
+- [x] `DECISION.md` entries from A, B, C and D (#23).
+- [x] Owners for the issues found in #26: [#34](https://github.com/Day-Aaron-661/CSIC2026/issues/34) (outdated top-of-page notice, Wyatt) and [#35](https://github.com/Day-Aaron-661/CSIC2026/issues/35) (model adds a DRAFT label that is pre-filled for mentors, Joey). Both are planned for after CP2, as is [#29](https://github.com/Day-Aaron-661/CSIC2026/issues/29).
 
 ## 3. Safe key setup on the demo machine
 
@@ -64,4 +64,4 @@ For development **without** credentials, use the default placeholder mode and la
 
 ## 5. What to report in the group
 
-All feature PRs, the AI switch, the prompt test suite, user tests and A/B/D decision entries are merged, and the real-model end-to-end run on `main` passed (Gemini). Claude has also been tested with real model calls. Still open: C's decision entries and owners for #34/#35. The top-of-page notice still says answers are placeholders (#34); mention this when demoing.
+All feature PRs, the AI switch, the prompt test suite, user tests and A/B/C/D decision entries are merged, and the real-model end-to-end run on `main` passed (Gemini). Claude has also been tested with real model calls. #29, #34 and #35 have owners and are planned for after CP2. The top-of-page notice still says answers are placeholders (#34); mention this when demoing.
