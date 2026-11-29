@@ -33,4 +33,3 @@ Two or more sessions with people **outside the team**. Each session has its own 
 
 - Session 1: no timestamps, per-task times or verbatim quotes were recorded; feedback was summarised by the moderator afterwards.
 - Session 2: same as session 1; the total number of questions asked (how many succeeded) was not recorded.
-- Knowledge folder (`CP2_AI_DOCS_DIR`) used in both sessions was not recorded.

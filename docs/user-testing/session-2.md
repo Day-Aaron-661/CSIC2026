@@ -3,7 +3,7 @@
 - Date / time: 2026-11-29, morning
 - Tested version: `main` @ `2fb1b78` (after #24)
 - AI mode (`/api/health` → `mode`): gemini
-- Knowledge folder (`CP2_AI_DOCS_DIR`): not recorded
+- Knowledge folder (`CP2_AI_DOCS_DIR`): the participant's own project folder
 - Participants (codes only, outside the team, consent given):
   - P2: working professional, outside the team — role: both newcomer and mentor (two browser tabs)
 - Moderator / note taker: Vincent (A)
