@@ -42,7 +42,8 @@ async function reply(route, data, status = 200) {
 }
 
 async function mockApi(page, handler) {
-  await page.route(`${API}*`, async route => {
+  // '**' also matches nested API paths (e.g. /{id}/regenerate), unlike '*'.
+  await page.route(`${API}**`, async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS });
       return;
