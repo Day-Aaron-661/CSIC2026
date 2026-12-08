@@ -78,32 +78,48 @@ test('notice follows backend mode switches without refreshing the whole page', a
 });
 
 test('an old health response cannot overwrite a newer result', async ({ page }) => {
-  let calls = 0;
-  let finishFirst;
+  let holdNext = false;
+  let held = false;
+  let firstFinished = false;
+  let newerFinished = false;
+  let releaseHeld;
   await page.route('**/api/health', async route => {
-    calls++;
-    if (calls === 1) {
-      await new Promise(resolve => { finishFirst = resolve; });
-      return route.fulfill({
+    // Let initial requests resolve normally; React StrictMode can mount the
+    // effect twice in development, so "first request only" is not reliable.
+    if (holdNext && !held) {
+      held = true;
+      await new Promise(resolve => { releaseHeld = resolve; });
+      await route.fulfill({
         status: 200, headers: CORS, contentType: 'application/json',
         body: JSON.stringify({ ok: true, mode: 'placeholder' }),
       });
+      firstFinished = true;
+      return;
     }
-    return route.fulfill({
+    await route.fulfill({
       status: 200, headers: CORS, contentType: 'application/json',
       body: JSON.stringify({ ok: true, mode: 'claude' }),
     });
+    if (held) newerFinished = true;
   });
   try {
     await page.goto('/');
-    await expect.poll(() => calls).toBe(1);
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     const notice = page.getByRole('note', { name: 'AI mode and privacy notice' });
     await expect(notice).toContainText('AI mode: Claude');
-    finishFirst();
+    holdNext = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => held).toBe(true);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => newerFinished).toBe(true);
+    await expect(notice).toContainText('AI mode: Claude');
+    releaseHeld();
+    await expect.poll(() => firstFinished).toBe(true);
+    // Allow the old browser response's microtasks to run; the selected mode
+    // must remain the newer Claude value, not the stale placeholder.
+    await page.waitForTimeout(150);
     await expect(notice).toContainText('AI mode: Claude');
   } finally {
-    finishFirst?.();
+    releaseHeld?.();
   }
 });
 
