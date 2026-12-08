@@ -18,13 +18,19 @@ export default function App() {
     const checkMode = () => {
       if (document.hidden) return;
       const currentCheck = ++latestCheck;
-      api.health().then(health => {
+      // A reachable server can still hang. Bound the health check so the
+      // banner never says "Checking…" forever, even without a fetch timeout.
+      let timeoutId;
+      const timedOut = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Health check timed out')), 5000);
+      });
+      Promise.race([api.health(), timedOut]).then(health => {
         if (!active || currentCheck !== latestCheck) return;
         const mode = health?.ok === true ? health.mode : null;
         setAiMode(mode === 'placeholder' || mode === 'gemini' || mode === 'claude' ? mode : 'unknown');
       }).catch(() => {
         if (active && currentCheck === latestCheck) setAiMode('unknown');
-      });
+      }).finally(() => clearTimeout(timeoutId));
     };
     const onVisibility = () => {
       if (document.hidden) latestCheck += 1; // Ignore replies to hidden-tab checks.
@@ -50,7 +56,7 @@ export default function App() {
         : 'AI mode could not be confirmed. Check the backend before relying on a draft.';
 
   return <main>
-    <header><h1>CP2 Onboarding Assistant</h1><p>Team scaffold · shared API · two-person workflow</p></header>
+    <header><h1>Project Onboarding Assistant</h1><p>Ask project questions · Mentor-reviewed answers</p></header>
     <nav aria-label="Choose demo view">
       <button className={role === 'newcomer' ? '' : 'secondary'} onClick={() => setRole('newcomer')}>Newcomer</button>
       <button className={role === 'mentor' ? '' : 'secondary'} onClick={() => setRole('mentor')}>Mentor</button>
