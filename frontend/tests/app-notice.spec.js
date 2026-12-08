@@ -47,3 +47,82 @@ test('unknown or unreachable backend does not falsely advertise a working provid
   await expect(notice).not.toContainText('AI mode: Claude');
   await expect(notice).toContainText('There is no authentication');
 });
+
+
+test('notice follows backend mode switches without refreshing the whole page', async ({ page }) => {
+  let mode = 'placeholder';
+  let requests = 0;
+  await page.route('**/api/health', async route => {
+    requests++;
+    await route.fulfill({
+      status: 200, headers: CORS, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, mode }),
+    });
+  });
+  await page.goto('/');
+  const notice = page.getByRole('note', { name: 'AI mode and privacy notice' });
+  await expect(notice).toContainText('answers are placeholders');
+
+  // Returning to the page rechecks health instead of keeping a stale mode
+  // from before the backend restarted.
+  mode = 'gemini';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(notice).toContainText('AI mode: Gemini');
+  mode = 'claude';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(notice).toContainText('AI mode: Claude');
+  mode = 'placeholder';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(notice).toContainText('answers are placeholders');
+  expect(requests).toBeGreaterThanOrEqual(4);
+});
+
+test('an old health response cannot overwrite a newer result', async ({ page }) => {
+  let calls = 0;
+  let finishFirst;
+  await page.route('**/api/health', async route => {
+    calls++;
+    if (calls === 1) {
+      await new Promise(resolve => { finishFirst = resolve; });
+      return route.fulfill({
+        status: 200, headers: CORS, contentType: 'application/json',
+        body: JSON.stringify({ ok: true, mode: 'placeholder' }),
+      });
+    }
+    return route.fulfill({
+      status: 200, headers: CORS, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, mode: 'claude' }),
+    });
+  });
+  try {
+    await page.goto('/');
+    await expect.poll(() => calls).toBe(1);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const notice = page.getByRole('note', { name: 'AI mode and privacy notice' });
+    await expect(notice).toContainText('AI mode: Claude');
+    finishFirst();
+    await expect(notice).toContainText('AI mode: Claude');
+  } finally {
+    finishFirst?.();
+  }
+});
+
+test('health 200 with an invalid or unrecognized mode is not trusted', async ({ page }) => {
+  await page.route('**/api/health', route => route.fulfill({
+    status: 200, headers: CORS, contentType: 'application/json',
+    body: JSON.stringify({ ok: false, mode: 'gemini' }),
+  }));
+  await page.goto('/');
+  const notice = page.getByRole('note', { name: 'AI mode and privacy notice' });
+  await expect(notice).toContainText('AI mode could not be confirmed');
+
+  // "constructor" is an inherited JS property, not a valid model.
+  await page.unroute('**/api/health');
+  await page.route('**/api/health', route => route.fulfill({
+    status: 200, headers: CORS, contentType: 'application/json',
+    body: JSON.stringify({ ok: true, mode: 'constructor' }),
+  }));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(notice).toContainText('AI mode could not be confirmed');
+  await expect(notice).not.toContainText('AI mode:');
+});
