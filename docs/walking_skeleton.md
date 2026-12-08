@@ -110,7 +110,7 @@ If they did not match, that is a useful finding. Write down the difference you h
 
 **Where did it first run end to end?** (a time, or "not yet")
 
-> 2026-11-28 再 PR#24 merge 後，AI draft answer 取代 placeholder；而用真的 Gemini 跑完整流程是 2026-11-29 的 commit#26（`e06c73d`）。
+> 2026-11-28 在 PR #24 merge 後，AI draft answer 取代 placeholder；2026-11-29 在 `e06c73d` 用真的 Gemini 跑完 #26 的整合測試。
 
 **What did we fake or stub?** (it is fine to fake things; write them down so you do not forget)
 
@@ -136,7 +136,7 @@ If your team is changing stewards, the incoming steward approves this one as the
 
 **Add one line to `DECISIONS.md`** about the biggest choice you made today (for example, what you cut, what you faked, or a hand-off format you agreed):
 
-> 已有：2026-11-17「Walking skeleton：AI 先用 placeholder，只連起提問到核准」。AI 回答用明確標示的 placeholder 假裝，RAG、引用、答案重用和登入驗證都先砍掉；代價是 AI 接上 API 沒人負責，到 #24（11-28）才補上。
+> 已有：`DECISION.md` 2026-11-22「檢索用 BM25 加上 LLM 改寫查詢，不用向量檢索」（#15、#16）。不採用向量檢索，因為要另外下載模型或付費服務、CI 每次要重裝；用 LLM 改寫查詢補上 BM25 漏掉的換句話說。
 ---
 
 ## Part 5 | Team check (5 min)
@@ -145,23 +145,23 @@ Answer these together, honestly. Nobody is graded on how good the answers sound.
 
 1. **What worked well in how we worked together today?**
 
-   > skip
+   > 沒有開 session，無法回答。
 
 2. **What was hard or awkward?** (for example: one person doing most of the typing, long silences, disagreeing about direction, tool problems)
 
-   > skip
+   > 沒有一起把路徑接起來。#9（新人端）的 base branch 選錯，要靠 #10 才進 `main`；外部 review #19（2026-11-23）指出「把 B 的 AI 接到 A 的 API」沒有人負責，`main` 上的 AI 到 #24（2026-11-28）才接上。
 
 3. **Who had the least chance to contribute, and what would help next time?** (Route 2: was there a box only one person could explain? What will we do about it?)
 
-   > skip
+   > 這個 slice 中 D 沒有實作，只做 review（#12、#24）。沒有做 trace，所以不知道哪些 box 只有作者能解釋。下次 trace 時由非作者解釋每個 box。
 
 4. **What is the one thing we will do differently in the next team session** (merge day)?
 
-   > skip
+   > 一起開 session，四個人一起把各自的部分接起來。
 
 5. **Blockers we found** (technical or otherwise) and who will follow up:
 
-   > skip
+   > AI 接上 API 沒人負責：A（Vincent）在 #24 補上，已解決。#26 整合測試發現的問題開成 #34（Wyatt）和 #35（Joey），CP2 之後修。
 
 ---
 
