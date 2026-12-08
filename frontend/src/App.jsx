@@ -11,19 +11,39 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    // Health reports the generator selected by the running backend. It does
-    // not guarantee an API key works or that any individual answer is correct.
-    api.health().then(health => {
-      if (active) setAiMode(health?.mode || 'unknown');
-    }).catch(() => {
-      if (active) setAiMode('unknown');
-    });
-    return () => { active = false; };
+    let latestCheck = 0;
+    // A mode change requires a backend restart, but the page can remain open.
+    // Recheck periodically while visible and immediately on returning to this tab.
+    // An earlier slow response must never replace a more recent mode.
+    const checkMode = () => {
+      if (document.hidden) return;
+      const currentCheck = ++latestCheck;
+      api.health().then(health => {
+        if (!active || currentCheck !== latestCheck) return;
+        const mode = health?.ok === true ? health.mode : null;
+        setAiMode(mode === 'placeholder' || mode === 'gemini' || mode === 'claude' ? mode : 'unknown');
+      }).catch(() => {
+        if (active && currentCheck === latestCheck) setAiMode('unknown');
+      });
+    };
+    const onVisibility = () => {
+      if (document.hidden) latestCheck += 1; // Ignore replies to hidden-tab checks.
+      else checkMode();
+    };
+    checkMode();
+    const interval = setInterval(checkMode, 15000);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      latestCheck += 1;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   const modeMessage = aiMode === 'placeholder'
     ? 'Demo mode: answers are placeholders, not AI-generated drafts.'
-    : MODE_LABELS[aiMode]
+    : (aiMode === 'gemini' || aiMode === 'claude')
       ? `AI mode: ${MODE_LABELS[aiMode]}. Drafts can include retrieved project-document citations, but may be wrong.`
       : aiMode === 'loading'
         ? 'Checking the backend AI mode…'
