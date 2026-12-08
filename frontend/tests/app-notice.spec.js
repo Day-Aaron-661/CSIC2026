@@ -14,6 +14,8 @@ async function health(page, mode, status = 200) {
 test('placeholder mode tells both roles that AI drafts are demos, not generated answers', async ({ page }) => {
   await health(page, 'placeholder');
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Project Onboarding Assistant' })).toBeVisible();
+  await expect(page.getByText('Ask project questions · Mentor-reviewed answers')).toBeVisible();
   const notice = page.getByRole('note', { name: 'AI mode and privacy notice' });
   await expect(notice).toContainText('answers are placeholders, not AI-generated drafts');
   await expect(notice).toContainText('There is no authentication');
@@ -141,4 +143,29 @@ test('health 200 with an invalid or unrecognized mode is not trusted', async ({ 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(notice).toContainText('AI mode could not be confirmed');
   await expect(notice).not.toContainText('AI mode:');
+});
+
+
+test('a stalled health request times out without lying about provider access', async ({ page }) => {
+  const releaseRequests = [];
+  await page.route('**/api/health', async route => {
+    await new Promise(resolve => { releaseRequests.push(resolve); });
+    await route.fulfill({
+      status: 200, headers: CORS, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, mode: 'gemini' }),
+    });
+  });
+  const releaseAll = () => releaseRequests.splice(0).forEach(release => release());
+  try {
+    await page.goto('/');
+    const notice = page.getByRole('note', { name: 'AI mode and privacy notice' });
+    await expect(notice).toContainText('Checking the backend AI mode');
+    await expect(notice).toContainText('AI mode could not be confirmed', { timeout: 8000 });
+    // A very late successful response should not undo the timeout state.
+    releaseAll();
+    await page.waitForTimeout(150);
+    await expect(notice).toContainText('AI mode could not be confirmed');
+  } finally {
+    releaseAll();
+  }
 });
