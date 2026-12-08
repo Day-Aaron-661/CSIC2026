@@ -142,6 +142,29 @@ class QuestionRepository:
                 (question_id, question_id, action, answer, reviewer, reviewed_at))
             return self._get(db, question_id)
 
+    def replace_failed_draft(self, question_id, result):
+        """Store a new AI result for a pending question whose draft failed.
+
+        The UPDATE only matches while the question is still pending with a
+        failed draft, so a mentor approval (or another regeneration that
+        already succeeded) during the AI call wins and this raises Conflict.
+        Reviews are not touched: regenerating is not a review action.
+        """
+        with self.database.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cur = db.execute(
+                """UPDATE questions SET ai_answer=?, ai_status=?, ai_error=?
+                   WHERE id=? AND status='pending' AND ai_status='failed'""",
+                (result.answer, result.status, result.error, question_id))
+            if cur.rowcount == 0:
+                exists = db.execute("SELECT 1 FROM questions WHERE id=?", (question_id,)).fetchone()
+                raise NotFound(question_id) if exists is None else Conflict(question_id)
+            db.execute("DELETE FROM citations WHERE question_id=?", (question_id,))
+            db.executemany(
+                "INSERT INTO citations (question_id, source, snippet, locator) VALUES (?, ?, ?, ?)",
+                [(question_id, c.source.strip(), c.snippet, c.locator) for c in result.citations])
+            return self._get(db, question_id)
+
     def approve(self, question_id, answer, reviewer):
         return self.apply_review(question_id, "approve", answer, reviewer)
 
