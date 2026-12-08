@@ -6,7 +6,14 @@ function Timestamp({ value, prefix }) {
   return <span>{prefix} <time dateTime={value}>{date.toLocaleString()}</time></span>;
 }
 
-export default function QuestionCard({ item }) {
+function retryHint(code) {
+  if (code === 'no_context') return 'No matching project documents were found. A mentor can still answer.';
+  if (code === 'timeout') return 'AI generation timed out. You can try again.';
+  if (code === 'llm_not_configured') return 'The AI provider is not configured. Ask the team to check API access.';
+  return 'AI generation failed. You can request a new draft, or wait for a mentor.';
+}
+
+export default function QuestionCard({ item, onRetry, retrying = false, retryDisabled = false, retryError = false }) {
   const approved = item.status === 'approved';
   const aiFailed = item.ai_status === 'failed';
   const aiPlaceholder = item.ai_status === 'placeholder';
@@ -38,6 +45,15 @@ export default function QuestionCard({ item }) {
               : 'Wait for your mentor to verify this draft before relying on it.'}
         </p>}
     </div>
+    {!approved && aiFailed && typeof onRetry === 'function' && <div className="newcomer-retry">
+      <p className="newcomer-answer-note">{retryHint(item.ai_error)}</p>
+      <button type="button" className="secondary" disabled={retryDisabled || retrying} onClick={() => onRetry(item.id)}>
+        {retrying ? 'Regenerating AI draft…' : 'Retry AI draft'}
+      </button>
+      {retryError && <p className="newcomer-error" role="alert">
+        Could not confirm regeneration. Refresh answers to check whether a draft was saved before trying again.
+      </p>}
+    </div>}
     {approved && <details className="newcomer-original">
       <summary>Original draft</summary>
       <p className="newcomer-answer-text">{item.ai_answer}</p>
