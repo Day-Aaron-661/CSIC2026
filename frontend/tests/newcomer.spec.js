@@ -444,3 +444,93 @@ test('ignores non-string citation metadata without crashing the question list', 
   await expect(item.getByText('Safe text excerpt')).toBeVisible();
   await expect(item.getByText('0', { exact: true })).toHaveCount(0);
 });
+
+
+test('retry failed AI draft updates the same question and displays new citations', async ({ page }) => {
+  let current = question(220, { ai_status: 'failed', ai_error: 'timeout', ai_answer: 'AI draft unavailable', citations: [] });
+  let regenerations = 0;
+  await mockApi(page, async route => {
+    if (route.request().url().endsWith('/220/regenerate')) {
+      regenerations++;
+      current = { ...current, ai_status: 'ok', ai_error: null,
+        ai_answer: 'Use README [1].',
+        citations: [{ source: 'README.md', snippet: 'run uvicorn', locator: 'Quick start' }] };
+      return reply(route, current);
+    }
+    return reply(route, [current]);
+  });
+  await page.goto('/');
+  const item = card(page, 'Project question 220');
+  await expect(item.getByText('AI generation timed out. You can try again.')).toBeVisible();
+  await item.getByRole('button', { name: 'Retry AI draft' }).click();
+  await expect(item.getByRole('heading', { name: 'Draft answer · not reviewed' })).toBeVisible();
+  await expect(item.getByText('Use README [1].')).toBeVisible();
+  await expect(item.getByText('README.md', { exact: true })).toBeVisible();
+  await expect(item.getByRole('button', { name: 'Retry AI draft' })).toHaveCount(0);
+  expect(regenerations).toBe(1);
+});
+
+test('while regeneration is pending it disables repeat requests and other writes', async ({ page }) => {
+  const gateReply = gate();
+  let count = 0;
+  let current = question(221, { ai_status: 'failed', ai_error: 'llm_error:HTTPError', ai_answer: 'AI draft unavailable' });
+  await mockApi(page, async route => {
+    if (route.request().url().endsWith('/221/regenerate')) {
+      count++;
+      await gateReply.promise;
+      current = { ...current, ai_status: 'ok', ai_error: null, ai_answer: 'Generated after retry' };
+      return reply(route, current);
+    }
+    return reply(route, [current]);
+  });
+  await page.goto('/');
+  const item = card(page, 'Project question 221');
+  await item.getByRole('button', { name: 'Retry AI draft' }).click();
+  await expect.poll(() => count).toBe(1);
+  await expect(item.getByRole('button', { name: 'Regenerating AI draft…' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Refresh answers' })).toBeDisabled();
+  await expect(page.getByLabel('Project question', { exact: true })).toBeDisabled();
+  gateReply.release();
+  await expect(item.getByText('Generated after retry')).toBeVisible();
+  expect(count).toBe(1);
+});
+
+test('a failed regenerate does not auto-resubmit and keeps a clear manual recovery path', async ({ page }) => {
+  const initial = question(222, { ai_status: 'failed', ai_error: 'no_context', ai_answer: 'AI draft unavailable' });
+  let count = 0;
+  await mockApi(page, async route => {
+    if (route.request().url().endsWith('/222/regenerate')) {
+      count++;
+      return reply(route, { detail: 'Service unavailable' }, 503);
+    }
+    return reply(route, [initial]);
+  });
+  await page.goto('/');
+  const item = card(page, 'Project question 222');
+  await expect(item.getByText('No matching project documents were found. A mentor can still answer.')).toBeVisible();
+  await item.getByRole('button', { name: 'Retry AI draft' }).click();
+  await expect(item.getByRole('alert')).toContainText('Could not confirm regeneration');
+  await expect(item.getByRole('button', { name: 'Retry AI draft' })).toBeEnabled();
+  expect(count).toBe(1);
+});
+
+test('409 from concurrent mentor approval refreshes the authoritative approved answer', async ({ page }) => {
+  let current = question(223, { ai_status: 'failed', ai_error: 'timeout', ai_answer: 'AI draft unavailable' });
+  let count = 0;
+  await mockApi(page, async route => {
+    if (route.request().url().endsWith('/223/regenerate')) {
+      count++;
+      current = { ...current, status: 'approved', reviewer: 'Mentor',
+        reviewed_answer: 'Mentor verified explanation', reviewed_at: '2026-12-08T10:00:00Z' };
+      return reply(route, { detail: 'Already reviewed' }, 409);
+    }
+    return reply(route, [current]);
+  });
+  await page.goto('/');
+  const item = card(page, 'Project question 223');
+  await item.getByRole('button', { name: 'Retry AI draft' }).click();
+  await expect(item.getByRole('heading', { name: 'Mentor-reviewed answer' })).toBeVisible();
+  await expect(item.getByText('Mentor verified explanation')).toBeVisible();
+  await expect(item.getByRole('button', { name: 'Retry AI draft' })).toHaveCount(0);
+  expect(count).toBe(1);
+});
