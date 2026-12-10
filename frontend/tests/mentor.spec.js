@@ -56,9 +56,21 @@ function knowledgeItem(id, questionText, answer, overrides = {}) {
   return approved(question(id, { question: questionText }), { answer, reviewer: 'Senior mentor' }, overrides);
 }
 
+function singleQuestionId(request) {
+  const match = new URL(request.url()).pathname.match(/\/api\/questions\/(\d+)$/);
+  return match ? Number(match[1]) : null;
+}
+
+// By default a question that left the queue turns out to be approved by someone else.
+function approvedElsewhere(route, id) {
+  return reply(route, approved(question(id), { answer: 'Approved elsewhere', reviewer: 'Another mentor' }));
+}
+
 // handler receives only Mentor traffic; Newcomer's initial history read gets an empty list.
 // knowledge answers GET /api/knowledge (approved answers); by default there are none.
-async function mockApi(page, handler, knowledge = route => reply(route, [])) {
+// lookup answers GET /api/questions/{id}, which the queue sends before saying a question it
+// had work on was reviewed elsewhere.
+async function mockApi(page, handler, knowledge = route => reply(route, []), lookup = approvedElsewhere) {
   await page.route(/\/api\/knowledge/, async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS });
@@ -70,6 +82,10 @@ async function mockApi(page, handler, knowledge = route => reply(route, [])) {
     const request = route.request();
     if (request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS });
+      return;
+    }
+    if (request.method() === 'GET' && singleQuestionId(request) !== null) {
+      await lookup(route, singleQuestionId(request));
       return;
     }
     if (request.method() === 'GET' && !isMentorRead(request)) {
@@ -811,4 +827,157 @@ test('re-reads approved answers when an approval with a lost reply turns out to 
   await expect(page.getByText(/Question #79 is no longer pending/)).toBeVisible();
   // Without pressing Refresh approved answers, the saved answer is offered for the similar question.
   await expect(matchesIn(later)).toContainText('How do I set up the cache?');
+});
+
+// --- PR3: ai_status handling, regenerated drafts (#44), status check before "reviewed elsewhere" ---
+
+const FAILED_NOTICE = '[AI DRAFT UNAVAILABLE] An AI draft could not be generated for this question. It is still waiting for mentor review.';
+
+function failedQuestion(id, overrides = {}) {
+  return question(id, { ai_status: 'failed', ai_error: 'llm_not_configured', ai_answer: FAILED_NOTICE, citations: [], ...overrides });
+}
+
+test('a failed AI draft is labelled as unavailable and the answer box starts empty', async ({ page }) => {
+  const bodies = [];
+  let pending = [failedQuestion(101), question(102, { ai_status: 'ok', ai_answer: 'Working AI draft [1]' })];
+  await mockApi(page, async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      const item = pending.find(existing => existing.id === reviewId(route.request()));
+      pending = pending.filter(existing => existing !== item);
+      await reply(route, approved(item, body));
+    } else await reply(route, pending);
+  });
+  await openMentor(page);
+
+  const failed = card(page, 'Project question 101');
+  await expect(failed.getByRole('heading', { name: 'AI draft unavailable' })).toBeVisible();
+  await expect(failed.getByRole('heading', { name: 'AI draft · not reviewed' })).toHaveCount(0);
+  await expect(failed).not.toContainText('[AI DRAFT UNAVAILABLE]');
+  await expect(failed.getByText(/Starts empty because there is no AI draft/)).toBeVisible();
+  const answer = failed.getByLabel('Mentor verified answer');
+  const approve = failed.getByRole('button', { name: 'Approve answer' });
+  const clear = failed.getByRole('button', { name: 'Clear answer' });
+  await expect(answer).toHaveValue('');
+  await expect(approve).toBeDisabled();
+  await expect(clear).toBeDisabled();
+  await expect(failed.getByText(/unchanged from AI draft/)).toHaveCount(0);
+
+  await answer.fill('Half an idea');
+  await expect(failed.getByText(/· edited/)).toBeVisible();
+  await clear.click();
+  await expect(answer).toHaveValue('');
+  await expect(approve).toBeDisabled();
+
+  await answer.fill('Run PYTHONPATH=backend python -m pytest -q backend/tests from the repo root.');
+  await approve.click();
+  await expect(failed).toHaveCount(0);
+  expect(bodies).toEqual([{ answer: 'Run PYTHONPATH=backend python -m pytest -q backend/tests from the repo root.', reviewer: 'Mentor' }]);
+
+  // A working draft is unchanged: shown, pre-filled and resettable as before.
+  const ok = card(page, 'Project question 102');
+  await expect(ok.getByRole('heading', { name: 'AI draft · not reviewed' })).toBeVisible();
+  await expect(ok.getByLabel('Mentor verified answer')).toHaveValue('Working AI draft [1]');
+  await expect(ok.getByRole('button', { name: 'Reset to AI draft' })).toBeDisabled();
+});
+
+test('a regenerated draft replaces an untouched box but never an answer being written', async ({ page }) => {
+  await page.clock.install();
+  let pending = [failedQuestion(103), failedQuestion(104)];
+  await mockApi(page, route => reply(route, pending));
+  await openMentor(page);
+  const untouched = card(page, 'Project question 103');
+  const edited = card(page, 'Project question 104');
+  await expect(untouched.getByLabel('Mentor verified answer')).toHaveValue('');
+  await edited.getByLabel('Mentor verified answer').fill('My own answer');
+
+  // A newcomer pressed retry and both drafts were regenerated (POST /api/questions/{id}/regenerate, #44).
+  pending = [
+    question(103, { ai_status: 'ok', ai_answer: 'Regenerated draft for 103' }),
+    question(104, { ai_status: 'ok', ai_answer: 'Regenerated draft for 104' }),
+  ];
+  await page.clock.fastForward(5_100);
+  await expect(untouched.getByRole('heading', { name: 'AI draft · not reviewed' })).toBeVisible();
+  await expect(untouched.getByLabel('Mentor verified answer')).toHaveValue('Regenerated draft for 103');
+  await expect(untouched.getByText(/unchanged from AI draft/)).toBeVisible();
+  await expect(edited.getByText('Regenerated draft for 104')).toBeVisible();
+  await expect(edited.getByLabel('Mentor verified answer')).toHaveValue('My own answer');
+  await edited.getByRole('button', { name: 'Reset to AI draft' }).click();
+  await expect(edited.getByLabel('Mentor verified answer')).toHaveValue('Regenerated draft for 104');
+});
+
+test('an untouched failed question that leaves the queue does not interrupt the mentor', async ({ page }) => {
+  let pending = [failedQuestion(105)];
+  const lookups = [];
+  await mockApi(page, route => reply(route, pending), undefined, (route, id) => {
+    lookups.push(id);
+    return approvedElsewhere(route, id);
+  });
+  await openMentor(page);
+  await expect(card(page, 'Project question 105')).toBeVisible();
+  pending = [];
+  await page.getByRole('button', { name: 'Refresh queue' }).click();
+  await expect(page.getByText('No pending questions')).toBeVisible();
+  await expect(page.getByText(/Question #105/)).toHaveCount(0);
+  expect(lookups).toEqual([]);
+});
+
+test('an edited question missing from the list stays until the server confirms it was approved', async ({ page }) => {
+  await page.clock.install();
+  let pending = [question(106), question(107)];
+  let status = 'pending';
+  const lookups = [];
+  await mockApi(page, route => reply(route, pending), undefined, (route, id) => {
+    lookups.push(id);
+    return status === 'approved' ? approvedElsewhere(route, id) : reply(route, question(id));
+  });
+  await openMentor(page);
+  const review = card(page, 'Project question 106');
+  const answer = review.getByLabel('Mentor verified answer');
+  await answer.fill('Answer I am still writing');
+  await stopPolling(page);
+
+  // The list omits 106, but the server still has it as pending: keep the card and the answer.
+  pending = [question(107)];
+  await page.getByRole('button', { name: 'Refresh queue' }).click();
+  await expect.poll(() => lookups).toEqual([106]);
+  await expect(answer).toHaveValue('Answer I am still writing');
+  await expect(page.getByText(/Question #106 was already reviewed elsewhere/)).toHaveCount(0);
+
+  // Checked again on the next refresh; now it really was approved by someone else.
+  status = 'approved';
+  await page.getByRole('button', { name: 'Refresh queue' }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByText(/Question #106 was already reviewed elsewhere/)).toBeVisible();
+  expect(lookups).toEqual([106, 106]);
+  await expect(card(page, 'Project question 107')).toBeVisible();
+});
+
+test('a held question can still be approved, and a failed status check keeps the card', async ({ page }) => {
+  await page.clock.install();
+  let pending = [question(108)];
+  const bodies = [];
+  await mockApi(page, async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      await reply(route, approved(question(108), body));
+    } else await reply(route, pending);
+  }, undefined, route => reply(route, { detail: 'Temporarily unavailable' }, 503));
+  await openMentor(page);
+  const review = card(page, 'Project question 108');
+  await review.getByLabel('Mentor verified answer').fill('Answer that must not be lost');
+  await stopPolling(page);
+
+  pending = [];
+  await page.getByRole('button', { name: 'Refresh queue' }).click();
+  await expect(page.getByRole('button', { name: 'Refresh queue' })).toBeEnabled();
+  await expect(review.getByLabel('Mentor verified answer')).toHaveValue('Answer that must not be lost');
+  await expect(page.getByText(/Question #108 was already reviewed elsewhere/)).toHaveCount(0);
+
+  await review.getByRole('button', { name: 'Approve answer' }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByText('Question #108 approved. Newcomers now see your reviewed answer.')).toBeVisible();
+  expect(bodies).toEqual([{ answer: 'Answer that must not be lost', reviewer: 'Mentor' }]);
 });

@@ -25,6 +25,7 @@
 .mentor-timestamp { color: var(--mentor-muted); font-size: .8rem; margin: 0 0 18px; }
 .mentor-draft { padding: 14px 16px; border-left: 3px solid #b8c8dc; background: #f5f8fc; border-radius: 0 8px 8px 0; margin-bottom: 16px; }
 .mentor-draft h4 { margin: 0 0 10px; font-size: .9rem; }
+.mentor-draft-failed { color: #70500a; border-left-color: #d9a520; background: #fff8e1; }
 .mentor-text { margin: 0; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mentor-card textarea { min-height: 140px; line-height: 1.55; }
 .mentor-card-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
