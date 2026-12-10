@@ -1,4 +1,4 @@
-# API Contract — CP2 v0.3 (proposed by A, additive over v0.1)
+# API Contract — CP3 v0.4 (proposed by A, additive over v0.1)
 
 Base URL locally: `http://localhost:8000`. Frontend `VITE_API_URL` may override it.
 
@@ -37,10 +37,11 @@ New in v0.2 (all additive; v0.1 callers need no change):
 | GET | `/api/questions` | optional `?status=pending\|approved`, `?limit=1..500` (default 100; **no default cap for `status=pending`**, so the mentor queue always sees the oldest waiting question) | question array newest first |
 | GET | `/api/questions/{id}` | — | question object |
 | POST | `/api/questions/{id}/review` | `{ "answer": "...", "reviewer": "..." }` | approved question object |
+| POST | `/api/questions/{id}/regenerate` | — | the question with a new AI draft (v0.4). Only for `status="pending"` with `ai_status="failed"`; the new draft may itself be `failed` again, with the new `ai_error` |
 | GET | `/api/questions/{id}/reviews` | — | review history, oldest first: `[{ "version": 1, "action": "approve", "answer": "...", "reviewer": "...", "created_at": "..." }]`; `[]` while pending; 404 for nonexistent ID |
 | GET | `/api/knowledge` | optional `?q=text` (1–200 chars), `?limit=1..500` | approved question array; `q` is a case-insensitive substring match on question and reviewed answer |
 
-Failure semantics: 422 for invalid or blank input (including `limit` out of range and a `client_request_id` that is not 1–100 of `A-Z a-z 0-9 _ -`), 404 for nonexistent ID, 409 for a second review of an already approved question, 409 when a `client_request_id` is reused for a different question, 422 when a review of an `ai_status="failed"` question submits the failure notice (`ai_answer`) unchanged. Approving an unchanged `placeholder` is still allowed for the demo; whether to block it is a pending team decision.
+Failure semantics: 422 for invalid or blank input (including `limit` out of range and a `client_request_id` that is not 1–100 of `A-Z a-z 0-9 _ -`), 404 for nonexistent ID, 409 for a second review of an already approved question, 409 when a `client_request_id` is reused for a different question, 422 when a review of a pending question submits the AI failure notice unchanged (compared with the fixed notice text, since a regeneration can change `ai_answer`), 409 when regenerating a question that is approved, whose draft did not fail, or that already has a regeneration running. Approving an unchanged `placeholder` is still allowed for the demo; whether to block it is a pending team decision.
 
 ### Duplicate submission (`client_request_id`)
 
@@ -57,6 +58,17 @@ Optional. A client that generates one key per user submission and reuses it on r
 Allowed transitions live in one table, `TRANSITIONS` in `backend/app/repository.py`; today it is only `approve: pending -> approved`. An approval updates the question and appends a `reviews` row in **one transaction**: either both happen or neither does. Two concurrent approvals of the same question give exactly one 200 and one 409, and only the winner appears in the history. Questions approved before v0.3 get a backfilled version-1 history entry on upgrade.
 
 `version` numbers a question's reviews (1, 2, ...). It is reserved so that a later "revise approved answer" action needs no schema change. Revising is **not** allowed yet: a second review still returns 409, and enabling it needs a team decision in DECISION.md.
+
+### Regenerating a failed draft (v0.4)
+
+`POST /api/questions/{id}/regenerate` runs the generator again for a question whose AI draft failed (503, timeout, no key, …), so the newcomer and the mentor are not left with only the failure notice. It follows the same rules as a new question: the model call happens outside any database transaction and is bounded by `CP2_AI_TIMEOUT`; any failure is stored as `ai_status="failed"` with the new `ai_error`, and the question stays pending either way.
+
+- The question keeps its `id`, `question` and `created_at`; `ai_answer`, `ai_status`, `ai_error` and `citations` are replaced. No review history row is written: regenerating is not a review.
+- The update only applies while the question is still pending with a failed draft. If a mentor approves it while the new draft is being generated, the approval stands, the late draft is discarded and the call returns 409.
+- A second regenerate for the same question while one is running returns 409, so a double click does not call the model twice (tracked per API process).
+- There is no automatic retry. The client decides when to call it, e.g. a retry button on the newcomer page.
+
+JS adapter: `api.regenerate(id, { signal })`.
 
 ### Storage
 

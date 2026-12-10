@@ -200,3 +200,8 @@
 
 **Why:** CP2 要求每位成員都擔任過 code steward 並記在 DECISION.md；Vincent 和 Aaron 已有條目，Joey 和 Wyatt 的 review 只留在 PR 上，所以在這裡補齊，連結各 PR 以便對照。
 **Led by:** Vincent (A, code steward)
+
+## 2026-12-08 — 失敗的 AI 草稿由使用者按鈕重新產生，後端不自動重試
+**What:** 新增 `POST /api/questions/{id}/regenerate`：AI 草稿失敗（503、逾時、沒有 key 等）且還沒核准的問題，可以重新產生草稿；再次失敗就記下新的原因，之後還能再試。何時重試由前端的按鈕決定，後端收到新問題時不自動重試。Mentor 在產生期間核准的話，以核准為準，晚到的草稿丟掉。相關 PR：#44。
+**Why:** 使用者測試第 2 場 AI 失敗了 2 次，只看到同一種訊息、也沒辦法重試（`docs/user-testing/session-2.md`，高嚴重度）。後端自動重試會讓送出問題最多等兩倍時間（2 × 30 秒），新人在這段時間看不到發生什麼事；改由使用者按按鈕，等待時間可預期，也知道是在重試。
+**Led by:** Vincent (A)
