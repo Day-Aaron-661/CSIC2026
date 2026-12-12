@@ -64,3 +64,16 @@ Unsent drafts are component state: they survive a failed submission or refresh, 
 - This PR updates only C's files plus the common `api.ask` adapter. The new and existing Playwright tests cover insecure-origin key fallback, reused IDs across changed text and tab reload, missing/malformed citation fields, error/placeholder states, and original two-browser review flow.
 
 **Privacy and limitations:** This prototype stores unconfirmed question text in session storage for retry matching until successful submission, tab closure, or eviction after 20 entries. Do not use it for secrets; no login/access controls are added here. Clearing browser tab storage means previously unconfirmed requests lose their old idempotency key. If crypto is entirely absent, manual retry can still create a duplicate.
+
+
+## CP3 C follow-up — browser-local question history (2026-12-12)
+
+**Source:** CP2 outside-user session 1 (`docs/user-testing/session-1.md`) and `docs/DESIGN_RATIONALE.md` §2.2. The user reported that automatically listing everybody's questions may discourage newcomers from asking. This improvement only changes the C/Newcomer browser UI, not A's shared API or D's review queue.
+
+- **Default:** The Newcomer history opens on **This browser**, showing only question submissions that received a confirmed server response from the current browser. A separate **All shared questions** option explicitly reveals the existing shared list, including approved answers. Pending/Reviewed filters and the summary follow the selected history scope.
+- **Remember without saving question content:** After a successful `POST /api/questions`, the UI stores just `[id, created_at]` pairs in `localStorage` (at most 250), and filters the ordinary shared `GET /api/questions` response. The timestamp helps avoid treating a reused numeric ID after a demo database reset as the same question. A second tab on the same browser origin can read the stored IDs; the UI also listens for browser storage updates.
+- **Honest fallback:** An uncertain/failed POST is **not** marked as locally submitted. Blocked storage does not stop the request; newly submitted items remain visible until the page is reloaded. Earlier submissions (before this implementation), other browsers or storage-cleared questions cannot be recovered as local history.
+- **Privacy limitation:** This is a *display preference*, **not** authentication, ownership verification or private access control. The server still lists all questions, anybody using the same browser profile may see its history, and the **All shared questions** option can reveal other users' questions. A true privacy boundary requires A to add authentication and per-user authorization, agreed by the team first.
+- **Compatibility:** No backend schema, API fields, global authentication, Mentor files, or RAG adapters changed. The existing C browser tests still exercise shared history explicitly; additional tests exercise the local default, status updates, reload, ID reuse and blocked storage.
+
+**Verification:** `frontend/tests/newcomer.spec.js`; CI must pass before merging. This is evidence of an implemented CP3 follow-up, not evidence that user anxiety or privacy was measured to improve.
