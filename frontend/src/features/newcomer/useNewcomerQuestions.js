@@ -11,6 +11,43 @@ const PENDING_KEY = 'cp2-newcomer-unconfirmed-requests-v1';
 const MAX_PENDING = 20;
 const VALID_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
+// This is a browser-local display preference, NOT authentication or ownership.
+// Record only the submitted question id and creation time (never its text).
+const LOCAL_HISTORY_KEY = 'cp3-newcomer-browser-question-ids-v1';
+const MAX_LOCAL_HISTORY = 250;
+
+function localRecord(item) {
+  if (!Number.isSafeInteger(item?.id) || item.id <= 0) return null;
+  const time = item.created_at == null ? null : item.created_at;
+  if (time !== null && (typeof time !== 'string' || time.length > 100)) return null;
+  return [item.id, time];
+}
+
+function recordKey(entry) {
+  return JSON.stringify(entry);
+}
+
+function readLocalHistory() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOCAL_HISTORY_KEY) || '[]');
+    if (!Array.isArray(saved)) return [];
+    const valid = saved.filter(entry => Array.isArray(entry)
+      && entry.length === 2 && localRecord({ id: entry[0], created_at: entry[1] }));
+    return [...new Map(valid.map(entry => [recordKey(entry), entry])).values()].slice(-MAX_LOCAL_HISTORY);
+  } catch {
+    // Storage blocked/private-mode; in-memory tracking still works this visit.
+    return [];
+  }
+}
+
+function writeLocalHistory(records) {
+  try {
+    localStorage.setItem(LOCAL_HISTORY_KEY, JSON.stringify(records));
+  } catch {
+    // Never block question submission if persistence is unavailable.
+  }
+}
+
 function readPending() {
   try {
     const entries = JSON.parse(sessionStorage.getItem(PENDING_KEY) || '[]');
@@ -62,6 +99,9 @@ export default function useNewcomerQuestions() {
   // Question text -> key, for any request whose outcome is not confirmed.
   // A question edited away and then restored keeps the original key.
   const pendingSubmits = useRef(null);
+  const trackedRef = useRef(null);
+  if (trackedRef.current === null) trackedRef.current = readLocalHistory();
+  const [localHistory, setLocalHistory] = useState(() => trackedRef.current);
   if (pendingSubmits.current === null) pendingSubmits.current = readPending();
 
   const refresh = useCallback(async () => {
@@ -128,6 +168,19 @@ export default function useNewcomerQuestions() {
       // POST is authoritative. A separate failed GET must not look like a failed save.
       pending.delete(question);
       writePending(pending);
+      const local = localRecord(item);
+      if (local) {
+        // Merge with the latest persisted list, including submissions from
+        // another same-origin tab; avoid mistaking a reset DB's reused ID.
+        const known = new Map([...trackedRef.current, ...readLocalHistory()]
+          .map(entry => [recordKey(entry), entry]));
+        known.delete(recordKey(local));
+        known.set(recordKey(local), local);
+        const updated = [...known.values()].slice(-MAX_LOCAL_HISTORY);
+        trackedRef.current = updated;
+        writeLocalHistory(updated);
+        setLocalHistory(updated);
+      }
       setItems(previous => [item, ...previous.filter(existing => existing.id !== item.id)]);
       setLoaded(true);
       setSubmittedId(item.id);
@@ -162,10 +215,19 @@ export default function useNewcomerQuestions() {
       if (!document.hidden) refresh();
     }, REFRESH_INTERVAL);
     document.addEventListener('visibilitychange', onVisibility);
+    const onStorage = (event) => {
+      if (event.key === LOCAL_HISTORY_KEY || event.key === null) {
+        const updated = readLocalHistory();
+        trackedRef.current = updated;
+        setLocalHistory(updated);
+      }
+    };
+    window.addEventListener('storage', onStorage);
     return () => {
       mounted.current = false;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('storage', onStorage);
       readRequest.current?.abort();
       writeRequest.current?.abort();
       readRequest.current = null;
@@ -173,5 +235,5 @@ export default function useNewcomerQuestions() {
     };
   }, [refresh]);
 
-  return { items, loaded, refreshing, loadError, refresh, submitting, submitError, submittedId, submit };
+  return { items, loaded, refreshing, loadError, refresh, submitting, submitError, submittedId, submit, localHistory };
 }
