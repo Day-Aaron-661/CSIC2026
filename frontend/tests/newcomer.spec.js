@@ -98,7 +98,7 @@ test('shows loading before an honest empty history', async ({ page }) => {
   await expect(page.getByText(/No questions yet/)).toHaveCount(0);
   response.release();
   await expect(page.getByText(/No questions yet/)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Question history' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shared question history' })).toBeVisible();
 });
 
 test('rejects blank input and permits only one submission while the request is pending', async ({ page }) => {
