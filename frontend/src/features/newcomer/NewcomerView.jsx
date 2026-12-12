@@ -69,7 +69,7 @@ export default function NewcomerView() {
     <section className="newcomer-history" aria-labelledby="newcomer-history-title">
       <div className="newcomer-history-heading">
         <div>
-          <h2 id="newcomer-history-title">Question history</h2>
+          <h2 id="newcomer-history-title">Shared question history</h2>
           <p className="newcomer-help">Checks for updates every 5 seconds while this page is visible.</p>
         </div>
         <button type="button" className="secondary" onClick={refresh} disabled={refreshing || submitting}>
