@@ -529,17 +529,13 @@ test('does not claim a reused database id from a different submission belongs to
 
 test('browser storage restrictions do not block sending a question', async ({ page }) => {
   await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
     Object.defineProperty(Storage.prototype, 'setItem', {
       configurable: true, value: function (key, value) {
         if (key === 'cp3-newcomer-browser-question-ids-v1') throw new Error('localStorage restricted');
-        return Reflect.apply(window.__originalSetItem, this, [key, value]);
+        return original.call(this, key, value);
       }
     });
-  });
-  // Preserve sessionStorage support, while simulating a denied localStorage write.
-  // Injecting the original method separately avoids depending on browser privacy settings.
-  await page.addInitScript(() => {
-    window.__originalSetItem = Object.getPrototypeOf(sessionStorage).setItem;
   });
   let saved = null;
   await mockApi(page, async route => {
