@@ -63,6 +63,7 @@ test('a second browser can review a question and the newcomer updates automatica
   const prompt = `Where do I start? Browser check ${Date.now()}`;
   try {
     await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
     await page.getByLabel('Project question', { exact: true }).fill(prompt);
     await page.getByRole('button', { name: 'Submit question', exact: true }).click();
     const answer = card(page, prompt);
@@ -92,11 +93,12 @@ test('shows loading before an honest empty history', async ({ page }) => {
   const response = gate();
   await mockApi(page, async route => { await response.promise; await reply(route, []); });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(page.getByText(/Loading questions/)).toBeVisible();
   await expect(page.getByText(/No questions yet/)).toHaveCount(0);
   response.release();
   await expect(page.getByText(/No questions yet/)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Shared question history' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Question history' })).toBeVisible();
 });
 
 test('rejects blank input and permits only one submission while the request is pending', async ({ page }) => {
@@ -110,6 +112,7 @@ test('rejects blank input and permits only one submission while the request is p
     } else await reply(route, []);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const input = page.getByLabel('Project question', { exact: true });
   const submit = page.getByRole('button', { name: 'Submit question', exact: true });
   await input.fill('   ');
@@ -136,6 +139,7 @@ test('keeps a failed submission draft and lets the user retry explicitly', async
     } else await reply(route, []);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const input = page.getByLabel('Project question', { exact: true });
   await input.fill('Where are the project docs?');
   await page.getByRole('button', { name: 'Submit question', exact: true }).click();
@@ -160,6 +164,7 @@ test('a saved question remains visible when the subsequent history refresh fails
     } else await reply(route, saved ? { detail: 'Temporary read failure' } : [], saved ? 503 : 200);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(page.getByText(/No questions yet/)).toBeVisible();
   await page.getByLabel('Project question', { exact: true }).fill('Saved despite a later read failure');
   await page.getByRole('button', { name: 'Submit question', exact: true }).click();
@@ -178,6 +183,7 @@ test('recovers from an initial read failure and preserves the last good history 
   let fail = true;
   await mockApi(page, route => reply(route, fail ? { detail: 'Unavailable' } : [question(40)], fail ? 503 : 200));
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(page.getByRole('alert')).toContainText('Could not load questions');
   await expect(page.getByText(/No questions yet/)).toHaveCount(0);
   fail = false;
@@ -210,6 +216,7 @@ test('a stale list response cannot remove a question just submitted', async ({ p
     }
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(page.getByText(/No questions yet/)).toBeVisible();
   holdRead = true;
   await page.getByRole('button', { name: 'Refresh answers', exact: true }).click();
@@ -234,6 +241,7 @@ test('filters review states and keeps the original draft separate from the revie
   });
   await mockApi(page, route => reply(route, [approved, question(61)]));
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await page.getByRole('button', { name: /^Reviewed \(/ }).click();
   await expect(card(page, 'Project question 61')).toHaveCount(0);
   const reviewed = card(page, 'Project question 62');
@@ -255,6 +263,7 @@ test('pauses hidden-page polling, resumes when visible, and stops after leaving 
     await reply(route, [question(70)]);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(card(page, 'Project question 70')).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
@@ -281,6 +290,7 @@ test('long questions and literal markup fit a mobile viewport without executing 
   const longText = `How should I read ${'a'.repeat(180)}?`;
   await mockApi(page, route => reply(route, [question(80, { question: longText, ai_answer: literal })]));
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(card(page, longText).getByText(literal, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.unexpectedHtml)).toBeUndefined();
   const width = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }));
@@ -300,6 +310,7 @@ test('shows draft citations without claiming mentor verification, including exce
   });
   await mockApi(page, route => reply(route, [answer]));
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const result = card(page, 'Project question 90');
   await expect(result.getByRole('heading', { name: 'Sources for AI draft · not independently verified' })).toBeVisible();
   await expect(result.getByText('README.md', { exact: true })).toBeVisible();
@@ -316,6 +327,7 @@ test('shows failed AI status honestly and tolerates missing or empty citations',
   const legacy = question(93);
   await mockApi(page, route => reply(route, [failed, placeholder, legacy]));
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await expect(card(page, 'Project question 91').getByRole('heading', { name: 'AI draft unavailable' })).toBeVisible();
   await expect(card(page, 'Project question 91').getByText(/still waiting for mentor review/)).toBeVisible();
   await expect(card(page, 'Project question 91').getByRole('heading', { name: /Sources for AI draft/ })).toHaveCount(0);
@@ -334,6 +346,7 @@ test('retries a lost submission with the same request id and changes it for new 
     await reply(route, fail ? { detail: 'Transient server problem' } : question(requests.length + 100, body), fail ? 503 : 200);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const input = page.getByLabel('Project question', { exact: true });
   const submit = page.getByRole('button', { name: 'Submit question', exact: true });
   await input.fill('How do I start locally?');
@@ -372,6 +385,7 @@ test('can submit without crypto.randomUUID on non-secure LAN-style origins', asy
     await reply(route, question(150, body), 201);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   await page.getByLabel('Project question', { exact: true }).fill('Can I submit over LAN HTTP?');
   await page.getByRole('button', { name: 'Submit question', exact: true }).click();
   await expect(card(page, 'Can I submit over LAN HTTP?')).toBeVisible();
@@ -388,6 +402,7 @@ test('reuses separate pending request IDs after switching question text back and
     await reply(route, { detail: 'Temporary failure' }, 503);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const input = page.getByLabel('Project question', { exact: true });
   const submit = page.getByRole('button', { name: 'Submit question', exact: true });
   for (const [index, questionText] of ['First uncertain question', 'Second uncertain question', 'First uncertain question'].entries()) {
@@ -412,6 +427,7 @@ test('preserves an unconfirmed request ID after a browser reload', async ({ page
     await reply(route, fail ? { detail: 'Reply lost' } : question(170, body), fail ? 503 : 200);
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const input = page.getByLabel('Project question', { exact: true });
   await input.fill('Question pending when I refreshed');
   await page.getByRole('button', { name: 'Submit question', exact: true }).click();
@@ -437,10 +453,104 @@ test('ignores non-string citation metadata without crashing the question list', 
   });
   await mockApi(page, route => reply(route, [answer]));
   await page.goto('/');
+  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
   const item = card(page, 'Project question 180');
   await expect(item.getByText('README.md', { exact: true })).toBeVisible();
   await expect(item.getByText('Section 2', { exact: false })).toBeVisible();
   await item.getByText('Show source excerpt').click();
   await expect(item.getByText('Safe text excerpt')).toBeVisible();
   await expect(item.getByText('0', { exact: true })).toHaveCount(0);
+});
+
+
+test('shows only locally submitted questions by default, with explicit shared opt-in', async ({ page }) => {
+  await mockApi(page, route => reply(route, [question(301), question(302, { status: 'approved', reviewed_answer: 'Checked by mentor' })]));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'This browser (0)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'No questions from this browser yet' })).toBeVisible();
+  await expect(card(page, 'Project question 301')).toHaveCount(0);
+  await expect(page.getByText('This is not a private account or an access-control feature.')).toBeVisible();
+  await page.getByRole('button', { name: 'All shared questions (2)' }).click();
+  await expect(card(page, 'Project question 301')).toBeVisible();
+  await expect(card(page, 'Project question 302')).toBeVisible();
+  await expect(page.getByText('There is no login or private question history.')).toBeVisible();
+  await page.getByRole('button', { name: 'This browser (0)' }).click();
+  await expect(card(page, 'Project question 301')).toHaveCount(0);
+});
+
+test('confirmed local question remains visible across reload and mentor review updates', async ({ page }) => {
+  const unrelated = question(310);
+  let own = null;
+  await mockApi(page, async route => {
+    if (route.request().method() === 'POST') {
+      own = question(311, { question: route.request().postDataJSON().question, ai_status: 'ok' });
+      return reply(route, own, 201);
+    }
+    return reply(route, own ? [unrelated, own] : [unrelated]);
+  });
+  await page.goto('/');
+  await expect(card(page, 'Project question 310')).toHaveCount(0);
+  await page.getByLabel('Project question', { exact: true }).fill('Where is the build script?');
+  await page.getByRole('button', { name: 'Submit question', exact: true }).click();
+  await expect(card(page, 'Where is the build script?')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'This browser (1)' })).toBeVisible();
+  await expect(card(page, 'Project question 310')).toHaveCount(0);
+
+  await page.reload();
+  await expect(card(page, 'Where is the build script?')).toBeVisible();
+  await expect(card(page, 'Project question 310')).toHaveCount(0);
+  own = { ...own, status: 'approved', reviewed_answer: 'Use npm run build', reviewer: 'Mentor', reviewed_at: '2026-12-12T01:00:00Z' };
+  await page.getByRole('button', { name: 'Refresh answers', exact: true }).click();
+  await expect(card(page, 'Where is the build script?').getByText('Use npm run build')).toBeVisible();
+  await page.getByRole('button', { name: 'All shared questions (2)' }).click();
+  await expect(card(page, 'Project question 310')).toBeVisible();
+});
+
+test('does not claim a reused database id from a different submission belongs to this browser', async ({ page }) => {
+  let current = null;
+  await mockApi(page, async route => {
+    if (route.request().method() === 'POST') {
+      current = question(320, { question: route.request().postDataJSON().question });
+      return reply(route, current, 201);
+    }
+    return reply(route, current ? [current] : []);
+  });
+  await page.goto('/');
+  await page.getByLabel('Project question', { exact: true }).fill('Before database reset');
+  await page.getByRole('button', { name: 'Submit question', exact: true }).click();
+  await expect(card(page, 'Before database reset')).toBeVisible();
+  current = question(320, { question: 'Someone else after database reset', created_at: '2026-12-12T20:00:00+00:00' });
+  await page.reload();
+  await expect(card(page, 'Someone else after database reset')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'This browser (0)' })).toBeVisible();
+  await page.getByRole('button', { name: 'All shared questions (1)' }).click();
+  await expect(card(page, 'Someone else after database reset')).toBeVisible();
+});
+
+test('browser storage restrictions do not block sending a question', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Storage.prototype, 'setItem', {
+      configurable: true, value: function (key, value) {
+        if (key === 'cp3-newcomer-browser-question-ids-v1') throw new Error('localStorage restricted');
+        return Reflect.apply(window.__originalSetItem, this, [key, value]);
+      }
+    });
+  });
+  // Preserve sessionStorage support, while simulating a denied localStorage write.
+  // Injecting the original method separately avoids depending on browser privacy settings.
+  await page.addInitScript(() => {
+    window.__originalSetItem = Object.getPrototypeOf(sessionStorage).setItem;
+  });
+  let saved = null;
+  await mockApi(page, async route => {
+    if (route.request().method() === 'POST') {
+      saved = question(330, { question: route.request().postDataJSON().question });
+      return reply(route, saved, 201);
+    }
+    return reply(route, saved ? [saved] : []);
+  });
+  await page.goto('/');
+  await page.getByLabel('Project question', { exact: true }).fill('Storage not available');
+  await page.getByRole('button', { name: 'Submit question', exact: true }).click();
+  await expect(card(page, 'Storage not available')).toBeVisible();
 });
