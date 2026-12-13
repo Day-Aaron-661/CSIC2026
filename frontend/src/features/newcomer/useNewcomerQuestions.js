@@ -15,6 +15,8 @@ const VALID_ID = /^[A-Za-z0-9_-]{1,100}$/;
 // Record only the submitted question id and creation time (never its text).
 const LOCAL_HISTORY_KEY = 'cp3-newcomer-browser-question-ids-v1';
 const MAX_LOCAL_HISTORY = 250;
+const HISTORICAL_REFRESH_INTERVAL = 60000; // old questions are refreshed less often than the latest 100
+const HISTORICAL_FETCH_WORKERS = 5;
 
 function localRecord(item) {
   if (!Number.isSafeInteger(item?.id) || item.id <= 0) return null;
@@ -96,6 +98,7 @@ export default function useNewcomerQuestions() {
   const mounted = useRef(false);
   const readRequest = useRef(null);
   const writeRequest = useRef(null);
+  const historicalCache = useRef(new Map());
   // Question text -> key, for any request whose outcome is not confirmed.
   // A question edited away and then restored keeps the original key.
   const pendingSubmits = useRef(null);
@@ -119,7 +122,45 @@ export default function useNewcomerQuestions() {
       const next = await api.questions(undefined, { signal: controller.signal });
       if (controller.signal.aborted || !mounted.current || readRequest.current !== controller) return;
       if (!Array.isArray(next)) throw new Error('Invalid question list');
-      setItems(next);
+
+      // /api/questions is limited to the 100 newest questions by default.
+      // Recover older *confirmed* browser submissions through the existing
+      // GET /api/questions/{id}, without adding fields or changing A's API.
+      const seen = new Set(next.map(item => recordKey(localRecord(item))));
+      const older = trackedRef.current.filter(entry => !seen.has(recordKey(entry)));
+      const cache = historicalCache.current;
+      const now = Date.now();
+      const due = older.filter(entry => {
+        const stored = cache.get(recordKey(entry));
+        return !stored || now - stored.checkedAt >= HISTORICAL_REFRESH_INTERVAL;
+      });
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < due.length && !controller.signal.aborted) {
+          const entry = due[cursor++];
+          const key = recordKey(entry);
+          try {
+            const item = await api.question(entry[0]);
+            // A DB reset can reuse the same numeric ID: timestamp must match.
+            const valid = localRecord(item);
+            const match = valid && recordKey(valid) === key ? item : null;
+            if (!controller.signal.aborted && mounted.current && readRequest.current === controller) {
+              cache.set(key, { item: match, checkedAt: Date.now() });
+            }
+          } catch (error) {
+            // A 404 after a demo reset is not a live local question. Network
+            // errors keep previously fetched results without claiming success.
+            if (!controller.signal.aborted && mounted.current && readRequest.current === controller
+                && String(error.message).includes('404')) {
+              cache.set(key, { item: null, checkedAt: Date.now() });
+            }
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(HISTORICAL_FETCH_WORKERS, due.length) }, worker));
+      if (controller.signal.aborted || !mounted.current || readRequest.current !== controller) return;
+      const recovered = older.map(entry => cache.get(recordKey(entry))?.item).filter(Boolean);
+      setItems([...next, ...recovered]);
       setLoaded(true);
       setLoadError(false);
     } catch {
