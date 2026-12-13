@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import KnowledgeMatches from './KnowledgeMatches.jsx';
 import Timestamp from './Timestamp.jsx';
+import { aiDraftFailed, initialDraft } from './drafts.js';
 
 const MAX_ANSWER = 10000;
 
@@ -14,11 +15,12 @@ const MAX_ANSWER = 10000;
 
 export default function ReviewCard({ item, draft, matches, reviewerReady, approving, error, onDraftChange, onReset, onApprove }) {
   const answerRef = useRef(null);
-  const aiAnswer = item.ai_answer ?? '';
+  const failed = aiDraftFailed(item);
   const answerId = `mentor-answer-${item.id}`;
   const countId = `mentor-answer-count-${item.id}`;
   const trimmed = draft.trim();
-  const unchanged = draft === aiAnswer;
+  // Same as what the box started with: the AI draft, or empty when the AI draft failed.
+  const unchanged = draft === initialDraft(item);
   const canApprove = reviewerReady && !approving && trimmed.length > 0 && trimmed.length <= MAX_ANSWER;
   // const canApprove = reviewerReady && !approving && trimmed.length > 0 && trimmed.length <= MAX_ANSWER && !isDemoPlaceholder(draft);
 
@@ -41,16 +43,23 @@ export default function ReviewCard({ item, draft, matches, reviewerReady, approv
     <h3 id={`mentor-question-${item.id}`}>{item.question}</h3>
     <p className="mentor-timestamp"><Timestamp value={item.created_at} prefix="Asked" /></p>
 
-    <div className="mentor-draft">
-      <h4>AI draft · not reviewed</h4>
-      <p className="mentor-text">{aiAnswer}</p>
-    </div>
+    {failed
+      ? <div className="mentor-draft mentor-draft-failed">
+        <h4>AI draft unavailable</h4>
+        <p className="mentor-text">The AI could not generate a draft for this question. Write the answer yourself from project material.</p>
+      </div>
+      : <div className="mentor-draft">
+        <h4>AI draft · not reviewed</h4>
+        <p className="mentor-text">{item.ai_answer ?? ''}</p>
+      </div>}
 
     <KnowledgeMatches cardId={item.id} matches={matches} disabled={approving} onUse={reuseApprovedAnswer} />
 
     <label htmlFor={answerId}>Mentor verified answer</label>
     <p className="mentor-help" id={`${answerId}-help`}>
-      Pre-filled with the AI draft. Check it against project material and edit before approving.
+      {failed
+        ? 'Starts empty because there is no AI draft. Write an answer you have checked against project material.'
+        : 'Pre-filled with the AI draft. Check it against project material and edit before approving.'}
     </p>
     <textarea
       ref={answerRef}
@@ -64,10 +73,10 @@ export default function ReviewCard({ item, draft, matches, reviewerReady, approv
     />
     <div className="mentor-card-footer">
       <span id={countId} className="mentor-help">
-        {draft.length.toLocaleString()} / {MAX_ANSWER.toLocaleString()} characters{unchanged ? ' · unchanged from AI draft' : ' · edited'}
+        {draft.length.toLocaleString()} / {MAX_ANSWER.toLocaleString()} characters{unchanged ? (failed ? '' : ' · unchanged from AI draft') : ' · edited'}
       </span>
       <div className="mentor-actions">
-        <button type="button" className="secondary" onClick={onReset} disabled={approving || unchanged}>Reset to AI draft</button>
+        <button type="button" className="secondary" onClick={onReset} disabled={approving || unchanged}>{failed ? 'Clear answer' : 'Reset to AI draft'}</button>
         <button type="button" onClick={onApprove} disabled={!canApprove}>{approving ? 'Approving…' : 'Approve answer'}</button>
       </div>
     </div>

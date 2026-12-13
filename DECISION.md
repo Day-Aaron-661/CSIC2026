@@ -200,3 +200,26 @@
 
 **Why:** CP2 要求每位成員都擔任過 code steward 並記在 DECISION.md；Vincent 和 Aaron 已有條目，Joey 和 Wyatt 的 review 只留在 PR 上，所以在這裡補齊，連結各 PR 以便對照。
 **Led by:** Vincent (A, code steward)
+
+## 2026-12-02 — Mentor 端的 AI 失敗草稿：審核框留空，標示「AI draft unavailable」（選項 B）
+**Led by:** 張予綸（D）
+**What:** `ai_status="failed"` 的題目，Mentor 卡片改成這樣：
+- 草稿區標示「AI draft unavailable」，不再寫「AI draft · not reviewed」。
+- 審核框一開始是空的，不預填失敗說明。
+- Reset 按鈕改成「Clear answer」。
+
+這是 2026-11-23「`ai_status` 的 Mentor 端處理另開 PR3」中 `failed` 的實作；對 `failed` 的題目，取代 2026-11-19「Mentor 審核框預填 AI 草稿」。和 11-23 的規劃有兩點不同：
+- 沒有顯示失敗原因（`ai_error`），之後需要時再加。
+- Reset 沒有停用，改成清空。
+
+另外考慮過兩個做法，沒有採用：
+- A：只改標示，仍然預填失敗說明。
+- C：保留預填，但內容等於失敗說明時停用 Approve。
+
+相關 PR：#48。
+**Why:** 2026-12-02 D 自己做了一次 AI 失敗的測試（沒有設定 API key）。結果：
+- Newcomer 卡片正確顯示「AI draft unavailable」。
+- Mentor 卡片仍標成「AI draft · not reviewed」，並且預填失敗說明，Mentor 要讀內文才知道 AI 沒有回答。
+- 原封不動核准時，只有後端的 422（2026-11-23）擋下，畫面上只顯示籠統的「Approval was not confirmed」。
+
+留空可以讓 Mentor 一眼就知道要自己寫，也不會把失敗說明送出去。A 仍然要 Mentor 自己刪掉預填的內容；C 擋得住送出，但 Mentor 還是要先讀完才知道要重寫。
