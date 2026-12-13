@@ -127,9 +127,17 @@ export default function useNewcomerQuestions() {
       // Recover older *confirmed* browser submissions through the existing
       // GET /api/questions/{id}, without adding fields or changing A's API.
       const seen = new Set(next.map(item => recordKey(localRecord(item))));
+      const recentById = new Map(next.map(item => [item.id, item]));
       const older = trackedRef.current.filter(entry => !seen.has(recordKey(entry)));
       const cache = historicalCache.current;
       const now = Date.now();
+      // A reused question ID on a reset database must not resurrect a cached
+      // question from the old database, even during the cache's TTL.
+      for (const entry of older) {
+        if (recentById.has(entry[0])) {
+          cache.set(recordKey(entry), { item: null, checkedAt: now });
+        }
+      }
       const due = older.filter(entry => {
         const stored = cache.get(recordKey(entry));
         return !stored || now - stored.checkedAt >= HISTORICAL_REFRESH_INTERVAL;
@@ -151,7 +159,7 @@ export default function useNewcomerQuestions() {
             // A 404 after a demo reset is not a live local question. Network
             // errors keep previously fetched results without claiming success.
             if (!controller.signal.aborted && mounted.current && readRequest.current === controller
-                && String(error.message).includes('404')) {
+                && /404|Question not found/i.test(String(error.message))) {
               cache.set(key, { item: null, checkedAt: Date.now() });
             }
           }
