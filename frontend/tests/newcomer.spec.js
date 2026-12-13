@@ -42,7 +42,7 @@ async function reply(route, data, status = 200) {
 }
 
 async function mockApi(page, handler) {
-  await page.route(`${API}*`, async route => {
+  await page.route(`${API}**`, async route => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: CORS });
       return;
@@ -63,7 +63,7 @@ test('a second browser can review a question and the newcomer updates automatica
   const prompt = `Where do I start? Browser check ${Date.now()}`;
   try {
     await page.goto('/');
-  await page.getByRole('button', { name: /^All shared questions \(/ }).click();
+    await page.getByRole('button', { name: /^All shared questions \(/ }).click();
     await page.getByLabel('Project question', { exact: true }).fill(prompt);
     await page.getByRole('button', { name: 'Submit question', exact: true }).click();
     const answer = card(page, prompt);
@@ -549,4 +549,85 @@ test('browser storage restrictions do not block sending a question', async ({ pa
   await page.getByLabel('Project question', { exact: true }).fill('Storage not available');
   await page.getByRole('button', { name: 'Submit question', exact: true }).click();
   await expect(card(page, 'Storage not available')).toBeVisible();
+});
+
+
+test('retains a confirmed browser question older than the 100-item shared API window', async ({ page }) => {
+  let own = null;
+  let newer = [];
+  let detailGets = 0;
+  await mockApi(page, async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'POST') {
+      own = question(340, {
+        question: route.request().postDataJSON().question,
+        ai_status: 'ok',
+        created_at: '2026-12-01T01:00:00+00:00',
+      });
+      return reply(route, own, 201);
+    }
+    if (url.pathname === '/api/questions/340') {
+      detailGets++;
+      return reply(route, own);
+    }
+    // Later, 100 other users submitted questions and A's default
+    // GET /api/questions no longer includes our original question.
+    return reply(route, newer.length ? newer : (own ? [own] : []));
+  });
+  await page.goto('/');
+  await page.getByLabel('Project question', { exact: true }).fill('My original question from before the last 100 submissions');
+  await page.getByRole('button', { name: 'Submit question', exact: true }).click();
+  await expect(card(page, 'My original question from before the last 100 submissions')).toBeVisible();
+
+  newer = Array.from({ length: 100 }, (_, index) => question(index + 1000));
+  own = { ...own, status: 'approved', reviewed_answer: 'The mentor reviewed the older question.',
+    reviewer: 'Mentor', reviewed_at: '2026-12-13T12:00:00Z' };
+  await page.reload();
+  const oldCard = card(page, 'My original question from before the last 100 submissions');
+  await expect(oldCard.getByText('The mentor reviewed the older question.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'This browser (1)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'All shared questions (101)' })).toBeVisible();
+  expect(detailGets).toBeGreaterThan(0);
+
+  const previousDetailGets = detailGets;
+  await page.getByRole('button', { name: 'Refresh answers', exact: true }).click();
+  await expect(oldCard).toBeVisible();
+  // Old items are cached, not retrieved by a separate request every 5s.
+  expect(detailGets).toBe(previousDetailGets);
+  await page.getByRole('button', { name: 'All shared questions (101)' }).click();
+  await expect(card(page, 'Project question 1000')).toBeVisible();
+});
+
+test('does not retain a wrong timestamp when an old ID is reused in the newest 100', async ({ page }) => {
+  let own = null;
+  let recent = [];
+  let detailGets = 0;
+  await mockApi(page, async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'POST') {
+      own = question(350, { question: route.request().postDataJSON().question,
+        created_at: '2026-12-01T01:00:00+00:00' });
+      return reply(route, own, 201);
+    }
+    if (url.pathname === '/api/questions/350') {
+      detailGets++;
+      return reply(route, recent.find(item => item.id === 350) || own);
+    }
+    return reply(route, recent.length ? recent : (own ? [own] : []));
+  });
+  await page.goto('/');
+  await page.getByLabel('Project question', { exact: true }).fill('From a previous demo database');
+  await page.getByRole('button', { name: 'Submit question', exact: true }).click();
+  await expect(card(page, 'From a previous demo database')).toBeVisible();
+
+  recent = [
+    question(350, { question: 'Different user after database reset',
+      created_at: '2026-12-12T00:00:00+00:00' }),
+    ...Array.from({ length: 99 }, (_, i) => question(i + 2000))
+  ];
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'This browser (0)' })).toBeVisible();
+  await expect(card(page, 'From a previous demo database')).toHaveCount(0);
+  await expect(card(page, 'Different user after database reset')).toHaveCount(0);
+  expect(detailGets).toBe(0);
 });
