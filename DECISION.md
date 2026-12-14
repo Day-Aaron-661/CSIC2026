@@ -200,3 +200,8 @@
 
 **Why:** CP2 要求每位成員都擔任過 code steward 並記在 DECISION.md；Vincent 和 Aaron 已有條目，Joey 和 Wyatt 的 review 只留在 PR 上，所以在這裡補齊，連結各 PR 以便對照。
 **Led by:** Vincent (A, code steward)
+
+## 2026-12-15 — 模型自己加的草稿標示由 adapter 移除，不改 prompt
+**What:** B 的 adapter 產生答案後，拿掉開頭和結尾獨立成一行的草稿標示（例如 `DRAFT:`、`**DRAFT** (Pending mentor review)`、`*(Note: This is a draft awaiting mentor review.)*`）；正文裡提到 draft 的句子不動。拿掉之後沒有內容時，回傳 `failed`（`empty_response`）。相關 issue：#35。
+**Why:** 介面已經會標示草稿，模型自己加的標示會被預填進 Mentor 的答案框，沒刪就核准時，新人會看到寫著 DRAFT 的已審核答案。改 prompt 要重跑整套 prompt 測試，模型也不一定每次照做；在 adapter 處理，結果固定，也能用單元測試確認。只處理獨立成一行的標示，避免刪到正文。
+**Led by:** Joey (B)
