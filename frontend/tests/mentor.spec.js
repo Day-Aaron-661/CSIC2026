@@ -284,7 +284,8 @@ test('pauses polling while hidden, resumes when visible, and stops after leaving
   await expect.poll(() => mentorReads).toBeGreaterThan(hiddenReads);
 
   await page.getByRole('button', { name: 'Newcomer', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Shared question history' })).toBeVisible();
+  // Wait on the Newcomer form, not a history heading that C may rename (#49).
+  await expect(page.getByLabel('Project question', { exact: true })).toBeVisible();
   const unmountedReads = mentorReads;
   await page.clock.fastForward(16_000);
   expect(mentorReads).toBe(unmountedReads);
@@ -490,7 +491,7 @@ test('a lost reply that was actually saved gets a neutral notice', async ({ page
   await review.getByRole('button', { name: 'Approve answer' }).click();
   await expect(review).toHaveCount(0);
   await expect(page.getByText(
-    'Question #58 is no longer pending. It may have been approved by you (if a reply was lost) or by another mentor. Check the Newcomer history.'
+    'Question #58 is no longer pending. It may have been approved by you (if a reply was lost) or by another mentor. Check "All shared questions" in the Newcomer tab.'
   )).toBeVisible();
   await expect(page.getByText(/reviewed elsewhere/)).toHaveCount(0);
 });
