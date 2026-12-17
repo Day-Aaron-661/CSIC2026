@@ -26,6 +26,18 @@
 .mentor-draft { padding: 14px 16px; border-left: 3px solid #b8c8dc; background: #f5f8fc; border-radius: 0 8px 8px 0; margin-bottom: 16px; }
 .mentor-draft h4 { margin: 0 0 10px; font-size: .9rem; }
 .mentor-draft-failed { color: #70500a; border-left-color: #d9a520; background: #fff8e1; }
+.mentor-citations { margin-top: 14px; padding-top: 12px; border-top: 1px solid #dce4ef; }
+.mentor-citations h5 { margin: 0; font-size: .85rem; }
+.mentor-citations .mentor-help { margin: 4px 0 8px; }
+.mentor-citations ol { display: grid; gap: 6px; margin: 0; padding-left: 1.6rem; font-size: .875rem; }
+.mentor-citation-source { font-weight: 600; }
+.mentor-citation-locator { color: var(--mentor-muted); }
+.mentor-citations summary { cursor: pointer; color: #2056a3; }
+.mentor-citations details .mentor-text { margin-top: 6px; }
+.mentor-hints { margin: 10px 0 0; }
+.mentor-hints p { margin: 0 0 6px; font-weight: 600; }
+.mentor-hints ul { display: grid; gap: 6px; margin: 0; padding-left: 1.2rem; }
+.mentor-hints q { font-style: italic; }
 .mentor-text { margin: 0; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mentor-card textarea { min-height: 140px; line-height: 1.55; }
 .mentor-card-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
