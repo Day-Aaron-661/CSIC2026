@@ -1,7 +1,8 @@
 import React, { useRef } from 'react';
 import KnowledgeMatches from './KnowledgeMatches.jsx';
 import Timestamp from './Timestamp.jsx';
-import { aiDraftFailed, initialDraft } from './drafts.js';
+import { aiDraftFailed, draftCitations, initialDraft } from './drafts.js';
+import { findReviewHints, HINT_MESSAGES } from './reviewHints.js';
 
 const MAX_ANSWER = 10000;
 
@@ -18,6 +19,10 @@ export default function ReviewCard({ item, draft, matches, reviewerReady, approv
   const failed = aiDraftFailed(item);
   const answerId = `mentor-answer-${item.id}`;
   const countId = `mentor-answer-count-${item.id}`;
+  const hintsId = `mentor-answer-hints-${item.id}`;
+  const citations = draftCitations(item);
+  // Checked against what is in the box now, so a hint goes away once the mentor handles it.
+  const hints = findReviewHints(draft);
   const trimmed = draft.trim();
   // Same as what the box started with: the AI draft, or empty when the AI draft failed.
   const unchanged = draft === initialDraft(item);
@@ -51,6 +56,20 @@ export default function ReviewCard({ item, draft, matches, reviewerReady, approv
       : <div className="mentor-draft">
         <h4>AI draft · not reviewed</h4>
         <p className="mentor-text">{item.ai_answer ?? ''}</p>
+        {citations.length > 0 && <div className="mentor-citations">
+          <h5>Sources the AI draft cites</h5>
+          <p className="mentor-help">Check these are still current, for example names and process steps, before approving.</p>
+          <ol>
+            {citations.map(citation => <li key={citation.number} value={citation.number}>
+              <span className="mentor-citation-source">{citation.source}</span>
+              {citation.locator && <span className="mentor-citation-locator"> · {citation.locator}</span>}
+              {citation.snippet && <details>
+                <summary>Show cited text</summary>
+                <p className="mentor-text">{citation.snippet}</p>
+              </details>}
+            </li>)}
+          </ol>
+        </div>}
       </div>}
 
     <KnowledgeMatches cardId={item.id} matches={matches} disabled={approving} onUse={reuseApprovedAnswer} />
@@ -69,8 +88,17 @@ export default function ReviewCard({ item, draft, matches, reviewerReady, approv
       maxLength={MAX_ANSWER}
       rows={6}
       disabled={approving}
-      aria-describedby={`${answerId}-help ${countId}`}
+      aria-describedby={`${answerId}-help ${countId}${hints.length ? ` ${hintsId}` : ''}`}
     />
+    {/* A hint, not a block: Approve stays available (issue #50). */}
+    {hints.length > 0 && <div className="mentor-warning mentor-hints" id={hintsId} role="note">
+      <p>Before approving, handle {hints.length === 1 ? 'this sentence' : 'these sentences'} from the AI draft:</p>
+      <ul>
+        {hints.map(hint => <li key={`${hint.kind}:${hint.sentence}`}>
+          <q>{hint.sentence}</q> {HINT_MESSAGES[hint.kind]}
+        </li>)}
+      </ul>
+    </div>}
     <div className="mentor-card-footer">
       <span id={countId} className="mentor-help">
         {draft.length.toLocaleString()} / {MAX_ANSWER.toLocaleString()} characters{unchanged ? (failed ? '' : ' · unchanged from AI draft') : ' · edited'}
