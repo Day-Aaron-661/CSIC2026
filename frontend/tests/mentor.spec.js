@@ -284,7 +284,8 @@ test('pauses polling while hidden, resumes when visible, and stops after leaving
   await expect.poll(() => mentorReads).toBeGreaterThan(hiddenReads);
 
   await page.getByRole('button', { name: 'Newcomer', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Shared question history' })).toBeVisible();
+  // Wait on the Newcomer form, not a history heading that C may rename (#49).
+  await expect(page.getByLabel('Project question', { exact: true })).toBeVisible();
   const unmountedReads = mentorReads;
   await page.clock.fastForward(16_000);
   expect(mentorReads).toBe(unmountedReads);
@@ -490,7 +491,7 @@ test('a lost reply that was actually saved gets a neutral notice', async ({ page
   await review.getByRole('button', { name: 'Approve answer' }).click();
   await expect(review).toHaveCount(0);
   await expect(page.getByText(
-    'Question #58 is no longer pending. It may have been approved by you (if a reply was lost) or by another mentor. Check the Newcomer history.'
+    'Question #58 is no longer pending. It may have been approved by you (if a reply was lost) or by another mentor. Check "All shared questions" in the Newcomer tab.'
   )).toBeVisible();
   await expect(page.getByText(/reviewed elsewhere/)).toHaveCount(0);
 });
@@ -980,4 +981,106 @@ test('a held question can still be approved, and a failed status check keeps the
   await expect(review).toHaveCount(0);
   await expect(page.getByText('Question #108 approved. Newcomers now see your reviewed answer.')).toBeVisible();
   expect(bodies).toEqual([{ answer: 'Answer that must not be lost', reviewer: 'Mentor' }]);
+});
+
+// --- #50: sentences to handle before approving, and the sources a draft cites ---
+
+const UNVERIFIED = '(Unverified: this draft cites no project documents.)';
+const ASK_SENTENCE = 'Please confirm with a mentor before running it on the shared server.';
+
+test('flags draft sentences to handle in the answer box until the mentor removes them', async ({ page }) => {
+  await mockApi(page, route => reply(route, [question(110, {
+    ai_status: 'ok', citations: [], ai_answer: `Use make dev to start the servers. ${ASK_SENTENCE}\n\n${UNVERIFIED}`,
+  })]));
+  await openMentor(page);
+  const review = card(page, 'Project question 110');
+  const answer = review.getByLabel('Mentor verified answer');
+  const hints = review.getByRole('note');
+  await expect(hints).toContainText('Before approving, handle these sentences from the AI draft:');
+  await expect(hints.getByRole('listitem')).toHaveCount(2);
+  await expect(hints.getByRole('listitem').nth(0)).toContainText(ASK_SENTENCE);
+  await expect(hints.getByRole('listitem').nth(0)).toContainText('You are the mentor reviewing this answer.');
+  await expect(hints.getByRole('listitem').nth(1)).toContainText(UNVERIFIED);
+  await expect(hints.getByRole('listitem').nth(1)).toContainText('The AI draft cites no project documents.');
+  await expect(answer).toHaveAttribute('aria-describedby', /mentor-answer-hints-110/);
+
+  // Checked against the box, not the original draft: handling a sentence removes its hint.
+  await answer.fill(`Use make dev to start the servers.\n\n${UNVERIFIED}`);
+  await expect(hints.getByRole('listitem')).toHaveCount(1);
+  await expect(hints).toContainText('handle this sentence');
+  await answer.fill('Use make dev to start the servers; it is listed in SETUP.md.');
+  await expect(hints).toHaveCount(0);
+  await expect(answer).not.toHaveAttribute('aria-describedby', /hints/);
+
+  // Other ways of sending the reader to a mentor, and a mention of the Mentor tab that is fine.
+  await answer.fill('Open the Mentor tab and check the queue. Ask your mentor for repository access. Check this with the mentor on duty.');
+  await expect(hints.getByRole('listitem')).toHaveCount(2);
+  await expect(hints).toContainText('Ask your mentor for repository access.');
+  await expect(hints).toContainText('Check this with the mentor on duty.');
+  await expect(hints).not.toContainText('Open the Mentor tab');
+});
+
+test('a sentence to handle is a hint only and never blocks approving', async ({ page }) => {
+  const bodies = [];
+  let pending = [question(111, { ai_status: 'ok', citations: [], ai_answer: `Run make dev. ${ASK_SENTENCE}` })];
+  await mockApi(page, async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      const item = pending[0];
+      pending = [];
+      await reply(route, approved(item, body));
+    } else await reply(route, pending);
+  });
+  await openMentor(page);
+  const review = card(page, 'Project question 111');
+  await expect(review.getByRole('note')).toBeVisible();
+  await review.getByRole('button', { name: 'Approve answer' }).click();
+  await expect(review).toHaveCount(0);
+  expect(bodies).toEqual([{ answer: `Run make dev. ${ASK_SENTENCE}`, reviewer: 'Mentor' }]);
+});
+
+test('shows the sources a working AI draft cites, keeping their [n] numbers', async ({ page }) => {
+  await mockApi(page, route => reply(route, [question(112, {
+    ai_status: 'ok',
+    ai_answer: 'Run make dev [1]. The current steward is listed in the decision log [4].',
+    citations: [
+      { source: 'SETUP.md', locator: 'L3', snippet: 'make dev starts both servers' },
+      { source: '   ', snippet: 'no source' },
+      null,
+      { source: 'DECISION.md', locator: 7, snippet: '<b>not markup</b>' },
+      { source: 42 },
+    ],
+  })]));
+  await openMentor(page);
+  const review = card(page, 'Project question 112');
+  await expect(review.getByRole('heading', { name: 'Sources the AI draft cites' })).toBeVisible();
+  await expect(review.getByText(/Check these are still current/)).toBeVisible();
+  const sources = review.getByRole('listitem');
+  await expect(sources).toHaveCount(2);
+  await expect(sources.nth(0)).toHaveAttribute('value', '1');
+  await expect(sources.nth(0)).toContainText('SETUP.md · L3');
+  await expect(sources.nth(1)).toHaveAttribute('value', '4');
+  await expect(sources.nth(1)).toHaveText(/^DECISION\.md/);
+  await expect(sources.nth(1)).not.toContainText('· 7');
+  await expect(review.getByText('make dev starts both servers')).toBeHidden();
+  await sources.nth(0).getByText('Show cited text').click();
+  await expect(review.getByText('make dev starts both servers')).toBeVisible();
+  await sources.nth(1).getByText('Show cited text').click();
+  await expect(review.getByText('<b>not markup</b>')).toBeVisible();
+  await expect(review.locator('b')).toHaveCount(0);
+});
+
+test('shows no sources for failed, placeholder or uncited drafts', async ({ page }) => {
+  await mockApi(page, route => reply(route, [
+    failedQuestion(113, { citations: [{ source: 'SETUP.md' }] }),
+    question(114, { ai_status: 'placeholder', citations: [{ source: 'README.md' }] }),
+    question(115, { ai_status: 'ok', ai_answer: 'Draft without sources', citations: [] }),
+    question(116, { ai_status: 'ok', ai_answer: 'Older item without a citations field' }),
+  ]));
+  await openMentor(page);
+  await expect(card(page, 'Project question 116')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sources the AI draft cites' })).toHaveCount(0);
+  await expect(page.getByText('SETUP.md')).toHaveCount(0);
+  await expect(page.getByText('README.md')).toHaveCount(0);
 });
