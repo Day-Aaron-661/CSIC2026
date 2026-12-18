@@ -631,3 +631,52 @@ test('does not retain a wrong timestamp when an old ID is reused in the newest 1
   await expect(card(page, 'Different user after database reset')).toHaveCount(0);
   expect(detailGets).toBe(0);
 });
+
+
+test('a hung historical GET cannot permanently block current question refresh', async ({ page }) => {
+  let own = null;
+  let latest = [];
+  let holdHistorical;
+  let historicalRequested = false;
+  let sharedReads = 0;
+  const historicalGate = new Promise(resolve => { holdHistorical = resolve; });
+  await mockApi(page, async route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'POST') {
+      own = question(360, {
+        question: route.request().postDataJSON().question,
+        created_at: '2026-12-01T01:00:00+00:00'
+      });
+      return reply(route, own, 201);
+    }
+    if (url.pathname === '/api/questions/360') {
+      historicalRequested = true;
+      await historicalGate;
+      return reply(route, own);
+    }
+    sharedReads++;
+    return reply(route, latest.length ? latest : own ? [own] : []);
+  });
+  try {
+    await page.goto('/');
+    await page.getByLabel('Project question', { exact: true }).fill('An older question from this browser');
+    await page.getByRole('button', { name: 'Submit question', exact: true }).click();
+    await expect(card(page, 'An older question from this browser')).toBeVisible();
+    latest = Array.from({ length: 100 }, (_, i) => question(i + 3000));
+    await page.reload();
+
+    // The latest shared list should be available immediately even when
+    // the recovery endpoint never answers.
+    await expect(page.getByRole('button', { name: 'All shared questions (100)' })).toBeVisible();
+    await expect.poll(() => historicalRequested).toBe(true);
+    await expect(page.getByRole('button', { name: 'Refresh answers' })).toBeEnabled({ timeout: 7000 });
+    const before = sharedReads;
+    await page.getByRole('button', { name: 'Refresh answers' }).click();
+    await expect.poll(() => sharedReads).toBeGreaterThan(before);
+    await expect(page.getByRole('button', { name: 'Refresh answers' })).toBeEnabled();
+    await page.getByRole('button', { name: 'All shared questions (100)' }).click();
+    await expect(card(page, 'Project question 3000')).toBeVisible();
+  } finally {
+    holdHistorical(); // release mock route handler for reliable teardown
+  }
+});
