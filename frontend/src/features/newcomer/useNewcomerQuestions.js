@@ -17,6 +17,7 @@ const LOCAL_HISTORY_KEY = 'cp3-newcomer-browser-question-ids-v1';
 const MAX_LOCAL_HISTORY = 250;
 const HISTORICAL_REFRESH_INTERVAL = 60000; // old questions are refreshed less often than the latest 100
 const HISTORICAL_FETCH_WORKERS = 5;
+const HISTORICAL_LOOKUP_TIMEOUT = 2500; // a hung old-ID lookup must not freeze normal history
 
 function localRecord(item) {
   if (!Number.isSafeInteger(item?.id) || item.id <= 0) return null;
@@ -138,6 +139,13 @@ export default function useNewcomerQuestions() {
           cache.set(recordKey(entry), { item: null, checkedAt: now });
         }
       }
+      // Always display the current shared list immediately. Slow lookups of
+      // older local submissions must not hide the current questions or block
+      // their visibility behind N network requests.
+      const cachedOlder = older.map(entry => cache.get(recordKey(entry))?.item).filter(Boolean);
+      setItems([...next, ...cachedOlder]);
+      setLoaded(true);
+      setLoadError(false);
       const due = older.filter(entry => {
         const stored = cache.get(recordKey(entry));
         return !stored || now - stored.checkedAt >= HISTORICAL_REFRESH_INTERVAL;
@@ -148,7 +156,20 @@ export default function useNewcomerQuestions() {
           const entry = due[cursor++];
           const key = recordKey(entry);
           try {
-            const item = await api.question(entry[0]);
+            // The shared GET-by-ID adapter has no AbortSignal parameter yet.
+            // A bounded race releases this refresh even if that request hangs.
+            let timeoutId;
+            let item;
+            try {
+              item = await Promise.race([
+                api.question(entry[0]),
+                new Promise((_, reject) => {
+                  timeoutId = setTimeout(() => reject(new Error('Historical lookup timed out')), HISTORICAL_LOOKUP_TIMEOUT);
+                })
+              ]);
+            } finally {
+              clearTimeout(timeoutId);
+            }
             // A DB reset can reuse the same numeric ID: timestamp must match.
             const valid = localRecord(item);
             const match = valid && recordKey(valid) === key ? item : null;
@@ -156,21 +177,30 @@ export default function useNewcomerQuestions() {
               cache.set(key, { item: match, checkedAt: Date.now() });
             }
           } catch (error) {
-            // A 404 after a demo reset is not a live local question. Network
-            // errors keep previously fetched results without claiming success.
-            if (!controller.signal.aborted && mounted.current && readRequest.current === controller
-                && /404|Question not found/i.test(String(error.message))) {
-              cache.set(key, { item: null, checkedAt: Date.now() });
+            // A 404 after a demo reset is not a live local question. For
+            // timeout/network failures, retain any last verified cached item
+            // and throttle the next attempt instead of repeatedly hanging
+            // on the same first five IDs.
+            if (!controller.signal.aborted && mounted.current && readRequest.current === controller) {
+              const missing = /404|Question not found/i.test(String(error.message));
+              cache.set(key, {
+                item: missing ? null : cache.get(key)?.item || null,
+                checkedAt: Date.now()
+              });
             }
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(HISTORICAL_FETCH_WORKERS, due.length) }, worker));
+      const batch = Promise.all(Array.from({ length: Math.min(HISTORICAL_FETCH_WORKERS, due.length) }, worker));
+      // Even 250 old IDs can outlast REFRESH_TIMEOUT. Stop waiting as soon as
+      // the main request expires, so readRequest is always released in finally.
+      await Promise.race([
+        batch,
+        new Promise(resolve => controller.signal.addEventListener('abort', resolve, { once: true }))
+      ]);
       if (controller.signal.aborted || !mounted.current || readRequest.current !== controller) return;
       const recovered = older.map(entry => cache.get(recordKey(entry))?.item).filter(Boolean);
       setItems([...next, ...recovered]);
-      setLoaded(true);
-      setLoadError(false);
     } catch {
       if (mounted.current && readRequest.current === controller && (!controller.signal.aborted || timedOut)) {
         setLoadError(true);
