@@ -1,6 +1,7 @@
 """引用標記 [n] 的共用規則（pipeline、adapter、retriever 共用同一套）。
 
-- 只認「前面不是名稱或右括號」的 [n]：argv[1]、items[3]、m[0][2]、f()[1] 都不是引用。
+- 只認「前面不是英數字、底線或右括號」的 [n]：argv[1]、items[3]、m[0][2]、f()[1] 都不是引用；
+  接在中文字後面的「資料夾[1]」是引用。
 - 反引號與程式碼區塊（``` / ~~~）裡的內容一律不處理。
 - [1, 3]、[1-3] 先展開成 [1][3]、[1][2][3] 再處理。
 """
@@ -8,7 +9,7 @@ import re
 
 UNVERIFIED_NOTE = "(Unverified: this draft cites no project documents.)"
 
-_NOT_AFTER_NAME = r"(?<![\w\]\)])"
+_NOT_AFTER_NAME = r"(?<![A-Za-z0-9_\]\)])"
 # 一整串連續的 [n]（例如 [1][3]）一起判斷：開頭不能接在名稱或括號後面
 _CHAIN = re.compile(r"( ?)" + _NOT_AFTER_NAME + r"((?:\[\d+\])+)")
 _NUMBER = re.compile(r"\[(\d+)\]")
@@ -56,11 +57,7 @@ def sub_citations(text: str, repl) -> str:
     return _outside_code(text, lambda s: _CHAIN.sub(replace_chain, s))
 
 
-def format_sources(sources: list[str]) -> str:
-    return "Sources:\n" + "\n".join(f"[{n}] {source}" for n, source in enumerate(sources, start=1))
-
-
 def clean_for_reuse(answer: str) -> str:
-    """已核准答案放進檢索前：拿掉結尾的 Sources 清單、Unverified 說明和 [n] 標記。"""
+    """已核准答案放進檢索前：拿掉結尾的 Sources 清單（舊版草稿會附上）、Unverified 說明和 [n] 標記。"""
     text = _SOURCES_BLOCK.sub("", answer or "").replace(UNVERIFIED_NOTE, "")
     return sub_citations(expand_groups(text), lambda n: None).strip()

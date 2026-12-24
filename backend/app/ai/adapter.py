@@ -4,19 +4,48 @@
     generator.generate(question) -> ai_hook.AnswerResult(answer, status, citations, error)
 由 create_app(generator=RagGenerator(...)) 傳入。
 - status "ok"：依文件產生的草稿；citations 為實際引用的來源，答案中的 [n] 對應 citations 第 n 筆。
+  來源只放在 citations，答案文字不附來源清單；沒有任何引用時，答案末尾附上 UNVERIFIED_NOTE。
 - status "failed"：沒有草稿（找不到文件、LLM 未設定或失敗）；error 為短代碼，A 會改顯示固定說明文字。
 ai_hook 只存在於 A 的新版後端，因此在 generate() 內才 import。
 """
 import logging
+import re
 from typing import Callable
 
-from .citations import UNVERIFIED_NOTE, format_sources, sub_citations
+from .citations import UNVERIFIED_NOTE, sub_citations
 from .pipeline import STATUS_ANSWERED, generate_answer
 
 log = logging.getLogger(__name__)
 
 # 回傳 Mentor 已核准問答資料列（/api/knowledge 格式）的函式
 KnowledgeSource = Callable[[], list[dict]]
+
+
+# 模型自己加在答案開頭或結尾、獨立成一行的草稿標示，例如
+# "DRAFT:"、"**DRAFT** (Pending mentor review)"、"*(Note: This is a draft awaiting mentor review.)*"。
+# 介面已經會標示草稿，這些文字留著會被預填進 Mentor 的答案框。
+_LABEL_DECORATION = re.compile(r"[*_\[\]()>#`]")
+_DRAFT_LABEL = re.compile(
+    r"(?:note:\s*)?(?:this (?:answer )?is an? )?draft\b[\s:.,\-—–]*"
+    r"(?:(?:for|awaiting|pending|requires?|needs?)?[\w\s,\-—–]{0,40}\b(?:mentor|review)\b[\w\s,.\-—–]{0,30})?",
+    re.IGNORECASE,
+)
+MAX_LABEL_LENGTH = 80
+
+
+def _is_draft_label(line: str) -> bool:
+    text = " ".join(_LABEL_DECORATION.sub(" ", line).split())
+    return 0 < len(text) <= MAX_LABEL_LENGTH and _DRAFT_LABEL.fullmatch(text) is not None
+
+
+def strip_draft_labels(answer: str) -> str:
+    """拿掉答案開頭和結尾獨立成一行的草稿標示；正文裡的句子不動。"""
+    lines = answer.strip().splitlines()
+    while lines and (not lines[0].strip() or _is_draft_label(lines[0])):
+        lines.pop(0)
+    while lines and (not lines[-1].strip() or _is_draft_label(lines[-1])):
+        lines.pop()
+    return "\n".join(lines)
 
 
 def renumber_citations(answer: str, numbers: list[int]) -> str:
@@ -60,12 +89,12 @@ class RagGenerator:
 
         if result.status != STATUS_ANSWERED:
             return failed(result.error or result.status)
+        answer = strip_draft_labels(result.answer)
+        if not answer:
+            return failed("empty_response")
 
         citations = [Citation(source=c.source, snippet=c.snippet) for c in result.citations]
-        answer = renumber_citations(result.answer, [c.number for c in result.citations])
-        if citations:
-            # 來源清單也附在答案末尾；已核准答案放回檢索前會由 citations.clean_for_reuse 拿掉
-            answer += "\n\n" + format_sources([c.source for c in citations])
-        else:
+        answer = renumber_citations(answer, [c.number for c in result.citations])
+        if not citations:
             answer = f"{answer}\n\n{UNVERIFIED_NOTE}"
         return AnswerResult(answer=answer, status="ok", citations=citations)
