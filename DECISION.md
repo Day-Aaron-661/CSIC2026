@@ -223,3 +223,13 @@
 - 原封不動核准時，只有後端的 422（2026-11-23）擋下，畫面上只顯示籠統的「Approval was not confirmed」。
 
 留空可以讓 Mentor 一眼就知道要自己寫，也不會把失敗說明送出去。A 仍然要 Mentor 自己刪掉預填的內容；C 擋得住送出，但 Mentor 還是要先讀完才知道要重寫。
+
+## 2026-12-08 — 失敗的 AI 草稿由使用者按鈕重新產生，後端不自動重試
+**What:** 新增 `POST /api/questions/{id}/regenerate`：AI 草稿失敗（503、逾時、沒有 key 等）且還沒核准的問題，可以重新產生草稿；再次失敗就記下新的原因，之後還能再試。何時重試由前端的按鈕決定，後端收到新問題時不自動重試。Mentor 在產生期間核准的話，以核准為準，晚到的草稿丟掉。相關 PR：#44。
+**Why:** 使用者測試第 2 場 AI 失敗了 2 次，只看到同一種訊息、也沒辦法重試（`docs/user-testing/session-2.md`，高嚴重度）。後端自動重試會讓送出問題最多等兩倍時間（2 × 30 秒），新人在這段時間看不到發生什麼事；改由使用者按按鈕，等待時間可預期，也知道是在重試。
+**Led by:** Vincent (A)
+  
+## 2026-12-15 — 模型自己加的草稿標示由 adapter 移除，不改 prompt
+**What:** B 的 adapter 產生答案後，拿掉開頭和結尾獨立成一行的草稿標示（例如 `DRAFT:`、`**DRAFT** (Pending mentor review)`、`*(Note: This is a draft awaiting mentor review.)*`）；正文裡提到 draft 的句子不動。拿掉之後沒有內容時，回傳 `failed`（`empty_response`）。相關 issue：#35。
+**Why:** 介面已經會標示草稿，模型自己加的標示會被預填進 Mentor 的答案框，沒刪就核准時，新人會看到寫著 DRAFT 的已審核答案。改 prompt 要重跑整套 prompt 測試，模型也不一定每次照做；在 adapter 處理，結果固定，也能用單元測試確認。只處理獨立成一行的標示，避免刪到正文。
+**Led by:** Joey (B)

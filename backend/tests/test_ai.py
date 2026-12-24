@@ -225,6 +225,12 @@ def test_citations_inside_code_blocks_are_ignored():
     assert found_citations("See [1].\n\n```python\nx = [1]\nprint(a [2])\n```") == [1]
 
 
+def test_citations_after_chinese_text_are_found():
+    assert found_citations("請看資料夾[1]，再執行測試[2][3]。") == [1, 2, 3]
+    assert found_citations("陣列 items[3] 和 `設定[4]`") == []
+    assert citations.expand_groups("見文件[1, 3]") == "見文件[1][3]"
+
+
 def test_grouped_citations_are_expanded():
     assert citations.expand_groups("a [1, 3] b [1-3] c [2，4]") == "a [1][3] b [1][2][3] c [2][4]"
     assert citations.expand_groups("`[1, 3]` stays") == "`[1, 3]` stays"
@@ -412,12 +418,48 @@ def ai_hook():
     return pytest.importorskip("app.ai_hook")
 
 
-def test_generator_returns_ok_with_sources(ai_hook, corpus):
+def test_generator_returns_ok_with_citations_only(ai_hook, corpus):
     generator = adapter.RagGenerator(docs_dir=corpus, call=fake_llm(answer="Use uvicorn [2] and receipts [1].",
                                                                     rewrite="uvicorn refund travel receipts"))
     result = generator.generate("How do I start the backend, and get money back for a trip?")
     assert isinstance(result, ai_hook.AnswerResult) and result.status == "ok" and len(result.citations) == 2
-    assert result.answer.endswith(f"Sources:\n[1] {result.citations[0].source}\n[2] {result.citations[1].source}")
+    assert result.answer == "Use uvicorn [2] and receipts [1]."
+
+
+def test_generator_renumbers_citations_after_chinese_text(ai_hook, corpus):
+    answer = "用 uvicorn 啟動後端[1]，不存在的段落[9]。"
+    result = adapter.RagGenerator(docs_dir=corpus, call=fake_llm(answer=answer)).generate("uvicorn")
+    assert result.answer == "用 uvicorn 啟動後端[1]，不存在的段落。" and len(result.citations) == 1
+
+
+@pytest.mark.parametrize("label", [
+    "DRAFT:",
+    "DRAFT",
+    "**DRAFT** (Pending mentor review)",
+    "*(Draft — pending mentor review)*",
+    "*This is a draft for a mentor to review.*",
+    "* [DRAFT — Mentor review required]*",
+    "*(Note: This is a draft awaiting mentor review.)*",
+])
+def test_draft_labels_are_removed_from_start_and_end(label):
+    body = "Run uvicorn [1].\n\nThen open the page [1]."
+    assert adapter.strip_draft_labels(f"{label}\n\n{body}") == body
+    assert adapter.strip_draft_labels(f"{body}\n\n{label}\n") == body
+
+
+def test_draft_label_removal_keeps_real_content():
+    for text in ["Open a draft PR and ask a mentor to review it [1].",
+                 "DRAFT: To reset the database, delete the file [1].",
+                 "Run uvicorn [1].\n\nDRAFT\n\nThen open the page [1]."]:
+        assert adapter.strip_draft_labels(text) == text
+
+
+def test_generator_removes_draft_labels(ai_hook, corpus):
+    answer = "**DRAFT** (Pending mentor review)\n\nRun uvicorn [1]."
+    result = adapter.RagGenerator(docs_dir=corpus, call=fake_llm(answer=answer)).generate("uvicorn")
+    assert result.status == "ok" and result.answer == "Run uvicorn [1]."
+    only_label = adapter.RagGenerator(docs_dir=corpus, call=fake_llm(answer="DRAFT")).generate("uvicorn")
+    assert only_label.status == "failed" and only_label.error == "empty_response"
 
 
 def test_generator_failures(ai_hook, corpus, empty_dir):
