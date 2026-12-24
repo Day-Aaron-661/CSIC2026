@@ -56,9 +56,12 @@ export default function useNewcomerQuestions() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(false);
   const [submittedId, setSubmittedId] = useState(null);
+  const [retryingId, setRetryingId] = useState(null);
+  const [retryErrorId, setRetryErrorId] = useState(null);
   const mounted = useRef(false);
   const readRequest = useRef(null);
   const writeRequest = useRef(null);
+  const retryRequest = useRef(null);
   // Question text -> key, for any request whose outcome is not confirmed.
   // A question edited away and then restored keeps the original key.
   const pendingSubmits = useRef(null);
@@ -66,7 +69,7 @@ export default function useNewcomerQuestions() {
 
   const refresh = useCallback(async () => {
     // A single read at a time; a pre-submission read must not erase a new item.
-    if (!mounted.current || readRequest.current || writeRequest.current) return;
+    if (!mounted.current || readRequest.current || writeRequest.current || retryRequest.current) return;
     const controller = new AbortController();
     readRequest.current = controller;
     setRefreshing(true);
@@ -98,7 +101,7 @@ export default function useNewcomerQuestions() {
   const submit = useCallback(async (text) => {
     const question = text.trim();
     // The ref closes the double-click window before React renders disabled UI.
-    if (!mounted.current || writeRequest.current || !question || question.length > 2000) return false;
+    if (!mounted.current || writeRequest.current || retryRequest.current || !question || question.length > 2000) return false;
     const controller = new AbortController();
     const pending = pendingSubmits.current;
     // Key creation may be unavailable on older/insecure browsers; don't block the
@@ -146,6 +149,41 @@ export default function useNewcomerQuestions() {
     }
   }, []);
 
+  const retry = useCallback(async (id) => {
+    if (!mounted.current || !Number.isInteger(id) || retryRequest.current || writeRequest.current) return false;
+    const controller = new AbortController();
+    retryRequest.current = controller;
+    // A pre-regeneration GET must not overwrite the returned draft.
+    readRequest.current?.abort();
+    readRequest.current = null;
+    setRefreshing(false);
+    setRetryingId(id);
+    setRetryErrorId(null);
+    const timeout = setTimeout(() => controller.abort(), SUBMIT_TIMEOUT);
+    try {
+      const updated = await api.regenerate(id, { signal: controller.signal });
+      if (controller.signal.aborted || !mounted.current || retryRequest.current !== controller) return false;
+      if (!updated || updated.id !== id) throw new Error('Unexpected regenerate response');
+      setItems(previous => previous.map(item => item.id === id ? updated : item));
+      setLoadError(false);
+      return true;
+    } catch {
+      // A lost response could still have saved the draft. The subsequent list
+      // refresh checks that state; never POST another regenerate automatically.
+      if (mounted.current && retryRequest.current === controller) setRetryErrorId(id);
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      if (retryRequest.current === controller) {
+        retryRequest.current = null;
+        if (mounted.current) {
+          setRetryingId(null);
+          refresh();
+        }
+      }
+    }
+  }, [refresh]);
+
   useEffect(() => {
     mounted.current = true;
     const onVisibility = () => {
@@ -168,10 +206,12 @@ export default function useNewcomerQuestions() {
       document.removeEventListener('visibilitychange', onVisibility);
       readRequest.current?.abort();
       writeRequest.current?.abort();
+      retryRequest.current?.abort();
       readRequest.current = null;
       writeRequest.current = null;
+      retryRequest.current = null;
     };
   }, [refresh]);
 
-  return { items, loaded, refreshing, loadError, refresh, submitting, submitError, submittedId, submit };
+  return { items, loaded, refreshing, loadError, refresh, submitting, submitError, submittedId, submit, retryingId, retryErrorId, retry };
 }
