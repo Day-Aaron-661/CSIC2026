@@ -7,8 +7,9 @@ import './newcomer.css';
 export default function NewcomerView() {
   const [question, setQuestion] = useState('');
   const [filter, setFilter] = useState('all');
+
   const [historyScope, setHistoryScope] = useState('browser');
-  const { items, loaded, refreshing, loadError, refresh, submitting, submitError, submittedId, submit, localHistory } = useNewcomerQuestions();
+  const { items, loaded, refreshing, loadError, refresh, submitting, submitError, submittedId, submit, localHistory, retryingId, retryErrorId, retry } = useNewcomerQuestions();
   const localKeys = new Set(localHistory.map(entry => JSON.stringify(entry)));
   const browserItems = items.filter(item => localKeys.has(JSON.stringify([
     item.id, typeof item.created_at === 'string' ? item.created_at : null
@@ -50,13 +51,13 @@ export default function NewcomerView() {
         maxLength={2000}
         rows={4}
         required
-        disabled={submitting}
+        disabled={submitting || retryingId !== null}
         aria-describedby="newcomer-question-help newcomer-question-count"
         placeholder="For example: How do I run the project locally?"
       />
       <div className="newcomer-compose-footer">
         <span id="newcomer-question-count" className="newcomer-help">{question.length.toLocaleString()} / 2,000 characters</span>
-        <button type="submit" disabled={submitting || !question.trim() || question.trim().length > 2000}>
+        <button type="submit" disabled={submitting || retryingId !== null || !question.trim() || question.trim().length > 2000}>
           {submitting ? 'Submitting…' : 'Submit question'}
         </button>
       </div>
@@ -72,7 +73,7 @@ export default function NewcomerView() {
           <h2 id="newcomer-history-title">Shared question history</h2>
           <p className="newcomer-help">Checks for updates every 5 seconds while this page is visible.</p>
         </div>
-        <button type="button" className="secondary" onClick={refresh} disabled={refreshing || submitting}>
+        <button type="button" className="secondary" onClick={refresh} disabled={refreshing || submitting || retryingId !== null}>
           {refreshing ? 'Refreshing…' : 'Refresh answers'}
         </button>
       </div>
@@ -121,7 +122,7 @@ export default function NewcomerView() {
           : 'Choose another filter to see more questions in this view.'}</p>
       </div>}
       <div className="newcomer-list">
-        {visible.map(item => <QuestionCard key={item.id} item={item} />)}
+        {visible.map(item => <QuestionCard key={item.id} item={item} onRetry={retry} retrying={retryingId === item.id} retryDisabled={submitting || retryingId !== null} retryError={retryErrorId === item.id} />)}
       </div>
     </section>
   </section>;
