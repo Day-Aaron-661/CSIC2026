@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import KnowledgeSearch from './KnowledgeSearch.jsx';
 import ReviewCard from './ReviewCard.jsx';
+import { initialDraft } from './drafts.js';
 import { findSimilar, prepareKnowledge } from './matchKnowledge.js';
 import useKnowledge from './useKnowledge.js';
 import useMentorQueue from './useMentorQueue.js';
@@ -87,14 +88,14 @@ export default function MentorView() {
         {items.map(item => <ReviewCard
           key={item.id}
           item={item}
-          draft={drafts[item.id] ?? item.ai_answer ?? ''}
+          draft={drafts[item.id] ?? initialDraft(item)}
           matches={matches[item.id] ?? NO_MATCHES}
           reviewerReady={reviewerReady}
           approving={Boolean(approving[item.id])}
           error={approveErrors[item.id]}
           onDraftChange={text => setDraft(item.id, text)}
           onReset={() => resetDraft(item.id)}
-          onApprove={() => approve(item.id, drafts[item.id] ?? item.ai_answer ?? '', reviewer)}
+          onApprove={() => approve(item.id, drafts[item.id] ?? initialDraft(item), reviewer)}
         />)}
       </div>
     </section>
