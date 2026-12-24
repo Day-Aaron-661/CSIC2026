@@ -555,7 +555,7 @@ test('409 from concurrent mentor approval refreshes the authoritative approved a
   await expect(item.getByText('Mentor verified explanation')).toBeVisible();
   await expect(item.getByRole('button', { name: 'Retry AI draft' })).toHaveCount(0);
   expect(count).toBe(1);
-
+});
 test('shows only locally submitted questions by default, with explicit shared opt-in', async ({ page }) => {
   await mockApi(page, route => reply(route, [question(301), question(302, { status: 'approved', reviewed_answer: 'Checked by mentor' })]));
   await page.goto('/');
