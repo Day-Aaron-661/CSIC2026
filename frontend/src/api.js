@@ -29,5 +29,6 @@ export const api = {
   review: (id, answer, reviewer, { signal } = {}) => request(`/api/questions/${id}/review`, {
     method: 'POST', body: JSON.stringify({ answer, reviewer }), signal
   }),
+  regenerate: (id, { signal } = {}) => request(`/api/questions/${id}/regenerate`, { method: 'POST', signal }),
   knowledge: ({ signal } = {}) => request('/api/knowledge', { signal })
 };

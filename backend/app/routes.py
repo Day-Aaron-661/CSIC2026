@@ -1,7 +1,9 @@
 """HTTP routes. Contract: docs/API_CONTRACT.md."""
+import threading
+
 from fastapi import APIRouter, HTTPException, Query, Response
 
-from .ai_hook import safe_generate
+from .ai_hook import FAILED_ANSWER, safe_generate
 from .db import SCHEMA_VERSION
 from .repository import Conflict, IntegrityError, NotFound
 from .schemas import AskRequest, HealthOut, QuestionOut, ReviewOut, ReviewRequest
@@ -74,9 +76,10 @@ def build_router(repo, generator, ai_timeout_seconds, mode="placeholder"):
             raise HTTPException(422, "Answer and reviewer cannot be blank")
         # The AI failure notice is not an answer: approving it unchanged would show
         # newcomers a "mentor reviewed" answer that neither AI nor a mentor wrote.
-        # (ai_status/ai_answer never change after creation, so this check is race-free.)
+        # Compare with the constant, not the stored ai_answer: a regeneration can
+        # replace ai_answer while the mentor still has the notice on screen.
         item = get_or_404(question_id)
-        if item["status"] == "pending" and item["ai_status"] == "failed" and answer == item["ai_answer"]:
+        if item["status"] == "pending" and answer == FAILED_ANSWER:
             raise HTTPException(422, "The AI failure notice cannot be approved; write a verified answer")
         try:
             return repo.approve(question_id, answer, reviewer)
@@ -84,6 +87,33 @@ def build_router(repo, generator, ai_timeout_seconds, mode="placeholder"):
             raise HTTPException(404, "Question not found") from None
         except Conflict:
             raise HTTPException(409, "Already reviewed") from None
+
+    # Question ids with a regeneration in flight, so a double click does not
+    # call the model twice. Per process; the API runs as a single process.
+    regenerating = set()
+    regenerating_lock = threading.Lock()
+
+    @router.post("/questions/{question_id}/regenerate", response_model=QuestionOut)
+    def regenerate(question_id: int):
+        item = get_or_404(question_id)
+        if item["status"] != "pending" or item["ai_status"] != "failed":
+            raise HTTPException(409, "Only a pending question whose AI draft failed can be regenerated")
+        with regenerating_lock:
+            if question_id in regenerating:
+                raise HTTPException(409, "A new AI draft is already being generated")
+            regenerating.add(question_id)
+        try:
+            # Same rules as a new question: outside any transaction, bounded by the timeout.
+            result = safe_generate(generator, item["question"], ai_timeout_seconds)
+            try:
+                return repo.replace_failed_draft(question_id, result)
+            except NotFound:
+                raise HTTPException(404, "Question not found") from None
+            except Conflict:
+                raise HTTPException(409, "The question was reviewed while the new draft was being generated") from None
+        finally:
+            with regenerating_lock:
+                regenerating.discard(question_id)
 
     @router.get("/questions/{question_id}/reviews", response_model=list[ReviewOut])
     def review_history(question_id: int):
